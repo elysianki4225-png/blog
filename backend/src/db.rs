@@ -110,11 +110,11 @@ pub async fn seed_demo_content(pool: &SqlitePool) -> DbResult<()> {
     }
 
     let welcome = r#"
-# 👋 欢迎来到霓光博客
+# 欢迎
 
-这是你的第一篇文章，由博客系统在**首次启动时自动写入**。它演示了 Markdown 支持的常用语法：
+这是你的第一篇文章，写于博客首次启动时。它演示了 Markdown 的常用语法：
 
-## 你可以用 Markdown 做的事
+## Markdown 速览
 
 - **加粗**、*斜体*、~~删除线~~、`行内代码`
 - [链接](https://example.com)
@@ -122,41 +122,41 @@ pub async fn seed_demo_content(pool: &SqlitePool) -> DbResult<()> {
 
 | 特性 | 状态 |
 | --- | --- |
-| Markdown 渲染 | ✅ |
-| 标签 | ✅ |
-| RSS 订阅 | ✅ |
+| Markdown 渲染 | 支持 |
+| 标签 | 支持 |
+| RSS 订阅 | 支持 |
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/elysianki4225-png/blog/main/deploy/install.sh | sudo bash
+ps -o rss= -p $(pgrep blog-backend)
 ```
 
 > 到 `/admin` 登录管理员面板，就可以删除这篇文章并开始写作了。
 "#;
 
     let guide = r#"
-# 🛠️ 霓光博客使用指南
+# 使用指南
 
 ## 部署
 
-部署脚本会自动完成：系统依赖安装 → 源码拉取 → Rust 后端编译 → systemd 守护 → Nginx 反代 → HTTPS（可选）。
+部署脚本会完成：系统依赖安装 → 源码拉取 → Rust 后端编译 → systemd 守护 → Nginx 反代 → HTTPS（可选）。
 
 ## 管理后台
 
 - 地址：`https://你的域名/admin`
-- 支持：文章管理（草稿/发布）、Markdown 实时预览、标签、浏览量统计、修改密码
+- 文章管理（草稿/发布）、Markdown 实时预览、标签、浏览量统计、修改密码
 
-## 关于 HTTPS
+## HTTPS
 
-1. **普通域名**：脚本自动调用 certbot 签发 Let's Encrypt 证书（需要域名解析到本机且 80 端口可达）。
-2. **套了 Cloudflare 橙色云**：源站使用自签名证书 + 443，请把 Cloudflare SSL/TLS 模式设置为 **Full** 或 **Flexible**。
-3. **没有域名**：脚本可以帮你生成 `随机前缀.<你的IP>.nip.io` 的免费域名，同样能签到受信证书。
+1. **普通域名**：脚本调用 certbot 签发 Let's Encrypt 证书（需要域名解析到本机且 80 端口可达）。
+2. **Cloudflare 橙色云**：源站使用自签名证书 + 443，请把 Cloudflare SSL/TLS 模式设置为 **Full**。
+3. **没有域名**：脚本可以生成 `随机前缀.<你的IP>.nip.io` 的免费域名，同样可以签发证书。
 "#;
 
     insert_seed_post(
         pool,
-        "welcome-to-nebula",
-        "👋 欢迎来到霓光博客",
-        "博客系统首次启动时自动写入的示例文章。",
+        "welcome",
+        "欢迎",
+        "首次启动时自动写入的示例文章。",
         welcome,
         &["入门", "公告"],
     )
@@ -164,9 +164,9 @@ curl -fsSL https://raw.githubusercontent.com/elysianki4225-png/blog/main/deploy/
 
     insert_seed_post(
         pool,
-        "blog-getting-started",
-        "🛠️ 霓光博客使用指南",
-        "部署、HTTPS、管理员面板的完整说明。",
+        "get-started",
+        "使用指南",
+        "部署、HTTPS、管理员面板说明。",
         guide,
         &["部署", "指南"],
     )

@@ -3,26 +3,25 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>霓光博客 · 把想法写成光</title>
-  <meta name="description" content="一个轻量级、自托管的 Rust 博客：Markdown 写作、标签、RSS、毛玻璃 × Material You 界面。" />
+  <title>博客</title>
+  <meta name="description" content="自托管博客：Markdown 写作、标签、搜索、RSS。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3CradialGradient id='g' cx='40%25' cy='35%25'%3E%3Cstop offset='0' stop-color='%23b388ff'/%3E%3Cstop offset='1' stop-color='%236750a4'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='50' cy='50' r='46' fill='url(%23g)'/%3E%3Ccircle cx='50' cy='50' r='17' fill='%23fff' opacity='.92'/%3E%3C/svg%3E" />
-  <link rel="alternate" type="application/rss+xml" title="霓光博客 RSS" href="../rss.xml" />
+  <link rel="alternate" type="application/rss+xml" title="RSS" href="../rss.xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Serif:opsz,wght@8..144,500;8..144,600;8..144,700&family=Roboto+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./assets/blog.css" />
 </head>
 <body data-page="home">
-  <div class="aurora-bg" aria-hidden="true"><div class="aurora-blob-3"></div><div class="aurora-blob-4"></div></div>
 
   <!-- 顶部应用栏 -->
   <header class="appbar glass">
     <button class="icon-btn" id="menuToggle" aria-label="打开菜单" aria-expanded="false" aria-controls="mobileDrawer">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
-    <a class="brand" href="./index.html" aria-label="霓光博客首页">
+    <a class="brand" href="./index.html" aria-label="返回首页">
       <svg class="brand-mark" viewBox="0 0 100 100" width="34" height="34" aria-hidden="true"><defs><radialGradient id="brandg" cx="40%" cy="35%"><stop offset="0" stop-color="#b388ff"/><stop offset="1" stop-color="#6750a4"/></radialGradient></defs><circle cx="50" cy="50" r="46" fill="url(#brandg)"/><circle cx="50" cy="50" r="17" fill="#fff" opacity=".92"/></svg>
-      <span class="brand-name">霓光博客<small>Nebula · 写作即发光</small></span>
+      <span class="brand-name" data-site-name>博客</span>
     </a>
     <div class="appbar-actions">
       <a class="icon-btn" href="../admin/" title="管理员面板" aria-label="管理员面板">
@@ -40,10 +39,10 @@
 
   <!-- 移动端抽屉 -->
   <div class="scrim" id="drawerScrim" aria-hidden="true"></div>
-  <nav class="drawer glass-strong" id="mobileDrawer" aria-label="站点导航">
+  <nav class="drawer" id="mobileDrawer" aria-label="站点导航">
     <div class="drawer-title">
       <svg class="brand-mark" viewBox="0 0 100 100" width="40" height="40" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#6750a4"/><circle cx="50" cy="50" r="17" fill="#fff" opacity=".92"/></svg>
-      <div><strong>霓光博客</strong><br /><span class="muted small">Nebula Blog</span></div>
+      <div><strong data-site-name>博客</strong></div>
     </div>
     <a class="drawer-link active" href="./index.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>首页</a>
     <a class="drawer-link" href="#searchInput" data-close-drawer><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>搜索文章</a>
@@ -62,9 +61,9 @@
     <!-- Hero -->
     <section class="hero">
       <div class="hero-inner">
-        <p class="hero-kicker reveal">NEBULA BLOG · 自托管 · Rust + SQLite</p>
-        <h1 class="hero-title reveal">把想法，<br /><em>写成光。</em></h1>
-        <p class="hero-sub reveal">一个只有 12MB 内存占用的轻量博客：Markdown 写作、标签、全文搜索、RSS，一条命令部署到你自己的 VPS。</p>
+        <p class="hero-kicker reveal">自托管 · Rust + SQLite</p>
+        <h1 class="hero-title reveal"><span data-site-name>博客</span></h1>
+        <p class="hero-sub reveal">Markdown 写作、标签、全文搜索、RSS。自托管，数据保存在你自己的服务器。</p>
         <form class="hero-search reveal" id="searchForm" role="search">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
           <input id="searchInput" type="search" placeholder="搜索标题、摘要、正文……" autocomplete="off" aria-label="搜索文章" />
@@ -87,8 +86,8 @@
         <div class="load-more-wrap">
           <button class="btn btn-tonal btn-lg" id="loadMoreBtn" hidden>加载更多文章</button>
         </div>
-        <div class="empty-state glass" id="emptyState" hidden>
-          <div class="empty-glyph">🛰️</div>
+        <div class="empty-state card" id="emptyState" hidden>
+          <div class="empty-glyph">🔍</div>
           <h3>没有找到相关文章</h3>
           <p class="muted">试试更换关键词，或者清除标签过滤。</p>
           <button class="btn btn-filled" id="resetFiltersBtn">清除过滤条件</button>
@@ -97,7 +96,7 @@
 
       <!-- 桌面端侧栏 -->
       <aside class="blog-aside" aria-label="博客侧栏">
-        <div class="glass card aside-card reveal">
+        <div class="card aside-card reveal">
           <div class="aside-avatar" aria-hidden="true">🌈</div>
           <h3>关于博主</h3>
           <p class="muted">独立开发者。白天写 Rust，晚上折腾家里的 Homelab。这里记录部署、设计与一切“轻量主义”实验。</p>
@@ -106,17 +105,17 @@
             <a class="btn btn-outlined" href="../rss.xml">RSS 订阅</a>
           </div>
         </div>
-        <div class="glass card aside-card reveal">
+        <div class="card aside-card reveal">
           <h3>热门标签</h3>
           <div class="tag-cloud" id="tagCloud"><!-- JS 注入 --></div>
         </div>
-        <div class="glass card aside-card aside-stack reveal">
+        <div class="card aside-card aside-stack reveal">
           <h3>运行栈</h3>
           <ul class="stack-list">
             <li><span>后端</span>Rust · axum</li>
             <li><span>存储</span>SQLite (WAL)</li>
             <li><span>反代</span>Nginx + certbot</li>
-            <li><span>界面</span>M3 · 毛玻璃</li>
+            <li><span>界面</span>Material You (M3)</li>
           </ul>
         </div>
       </aside>
@@ -124,7 +123,7 @@
   </main>
 
   <footer class="site-footer">
-    <p>© <span id="footerYear"></span> 霓光博客 · Powered by <strong>Rust</strong> &amp; <strong>SQLite</strong> · <a href="https://github.com/elysianki4225-png/blog" target="_blank" rel="noopener noreferrer">源码</a> · <a href="../rss.xml">RSS</a></p>
+    <p>© <span id="footerYear"></span> <span data-site-name>博客</span> · <a href="https://github.com/elysianki4225-png/blog" target="_blank" rel="noopener noreferrer">源码</a> · <a href="../rss.xml">RSS</a></p>
   </footer>
 
   <!-- 返回顶部 FAB -->

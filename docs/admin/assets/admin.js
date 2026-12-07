@@ -1,23 +1,25 @@
 /**
- * 霓光博客 · 管理员面板逻辑
+ * 管理员面板逻辑
  *
  * 预览模式（GitHub Pages / 后端不可达）：任何密码都能登录，
  * 增删改查只在内存里进行，刷新即还原 —— 仅用于界面验收。
  */
 
 import {
-  api, apiAvailable, escapeHtml, formatDate,
+  api, apiHealth, escapeHtml, formatDate,
 } from '../../shared/api.js';
 import {
-  initTheme, toggleTheme, bindDrawer, showSnackbar, confirmDialog,
+  initTheme, toggleTheme, bindDrawer, showSnackbar, confirmDialog, initSite,
 } from '../../shared/ui.js';
 import { DEMO_POSTS } from '../../shared/demo-data.js';
 
 initTheme();
+const HEALTH = await apiHealth();
+initSite(undefined, HEALTH?.site_name);
 document.querySelectorAll('[data-theme-toggle]').forEach((btn) =>
   btn.addEventListener('click', toggleTheme));
 
-const DEMO = !(await apiAvailable());
+const DEMO = !HEALTH;
 const demoBanner = document.getElementById('adminDemoBanner');
 if (DEMO && demoBanner) {
   demoBanner.hidden = false;

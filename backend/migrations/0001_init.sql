@@ -1,4 +1,4 @@
--- 霓光博客 v0.1 — 初始 schema
+-- v0.1 — 初始 schema
 -- 设计原则：单文件 SQLite、零外部依赖、外键级联保证一致性。
 
 PRAGMA foreign_keys = ON;

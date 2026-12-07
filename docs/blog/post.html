@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>文章 · 霓光博客</title>
-  <meta name="description" content="霓光博客文章详情" />
+  <title>文章</title>
+  <meta name="description" content="文章详情" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%236750a4'/%3E%3Ccircle cx='50' cy='50' r='17' fill='%23fff' opacity='.92'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,16 +12,15 @@
   <link rel="stylesheet" href="./assets/blog.css" />
 </head>
 <body data-page="post">
-  <div class="aurora-bg" aria-hidden="true"><div class="aurora-blob-3"></div><div class="aurora-blob-4"></div></div>
   <div class="reading-progress" aria-hidden="true"><div class="reading-progress-bar" id="readingProgressBar"></div></div>
 
   <header class="appbar glass">
     <button class="icon-btn" id="backBtn" aria-label="返回列表">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
     </button>
-    <a class="brand" href="./index.html" aria-label="返回霓光博客首页">
+    <a class="brand" href="./index.html" aria-label="返回首页">
       <svg class="brand-mark" viewBox="0 0 100 100" width="30" height="30" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#6750a4"/><circle cx="50" cy="50" r="17" fill="#fff" opacity=".92"/></svg>
-      <span class="brand-name brand-name-sm">霓光博客</span>
+      <span class="brand-name brand-name-sm" data-site-name>博客</span>
     </a>
     <div class="appbar-actions">
       <a class="icon-btn" href="../admin/" title="管理员面板" aria-label="管理员面板">
@@ -41,7 +40,7 @@
 
   <main class="post-main">
     <!-- 文章主体 -->
-    <article class="post-article glass card" id="postArticle" hidden>
+    <article class="post-article card" id="postArticle" hidden>
       <div class="post-cover" id="postCover"><span id="postCoverGlyph">文</span></div>
       <header class="post-header">
         <div class="post-tags" id="postTags"></div>
@@ -63,14 +62,14 @@
     </article>
 
     <!-- 桌面端目录 -->
-    <nav class="toc glass card" id="tocPanel" aria-label="本文目录" hidden>
+    <nav class="toc card" id="tocPanel" aria-label="本文目录" hidden>
       <p class="toc-title">本文目录</p>
       <ul id="tocList"></ul>
     </nav>
 
     <!-- 错误 / 加载失败 -->
-    <div class="empty-state glass" id="postError" hidden>
-      <div class="empty-glyph">🕳️</div>
+    <div class="empty-state card" id="postError" hidden>
+      <div class="empty-glyph">🔍</div>
       <h3>找不到这篇文章</h3>
       <p class="muted">它可能被删除了，或者链接有误。</p>
       <a class="btn btn-filled" href="./index.html">返回文章列表</a>
@@ -81,7 +80,7 @@
   </main>
 
   <footer class="site-footer">
-    <p>© <span id="footerYear"></span> 霓光博客 · <a href="./index.html">返回首页</a> · <a href="https://github.com/elysianki4225-png/blog" target="_blank" rel="noopener noreferrer">源码</a></p>
+    <p>© <span id="footerYear"></span> <span data-site-name>博客</span> · <a href="./index.html">返回首页</a> · <a href="https://github.com/elysianki4225-png/blog" target="_blank" rel="noopener noreferrer">源码</a></p>
   </footer>
 
   <button class="fab" id="backTopFab" aria-label="返回顶部" hidden>

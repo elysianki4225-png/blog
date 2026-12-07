@@ -6,7 +6,7 @@ use axum::{
     http::{request::Parts, HeaderMap},
 };
 
-pub const SESSION_COOKIE: &str = "nebula_admin";
+pub const SESSION_COOKIE: &str = "blog_admin";
 const SESSION_MAX_AGE_SECS: i64 = 60 * 60 * 24 * 7; // 7 天
 
 pub fn session_cookie(token: &str, secure: bool) -> String {

@@ -19,11 +19,12 @@ const PER_PAGE: i64 = 9;
 const COLS: &str = "p.id, p.slug, p.title, p.excerpt, p.content_md, p.content_html, p.published, p.view_count, p.created_at, p.updated_at, p.published_at";
 
 /// GET /api/health
-pub async fn health() -> impl IntoResponse {
+pub async fn health(State(state): State<AppState>) -> impl IntoResponse {
     Json(serde_json::json!({
         "status": "ok",
-        "service": "nebula-blog",
+        "service": "blog-backend",
         "version": env!("CARGO_PKG_VERSION"),
+        "site_name": state.cfg.site_name,
     }))
 }
 
@@ -143,6 +144,7 @@ pub async fn rss(State(state): State<AppState>) -> Result<impl IntoResponse, App
         .await?;
     let posts = rows_to_summaries(&state.pool, rows).await?;
     let base = &state.cfg.public_base_url;
+    let site_name = &state.cfg.site_name;
 
     let mut items = String::new();
     for p in &posts {
@@ -158,10 +160,13 @@ pub async fn rss(State(state): State<AppState>) -> Result<impl IntoResponse, App
     let body = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel>
-<title>霓光博客</title>
+<title>{site_name}</title>
 <link>{base}</link>
-<description>一个轻量级的自托管 Rust 博客</description>
-{items}</channel></rss>"#
+<description>自托管博客</description>
+{items}</channel></rss>"#,
+        site_name = xml_escape(site_name),
+        base = xml_escape(base),
+        items = items,
     );
 
     Ok((
