@@ -111,7 +111,7 @@ function cardHtml(post) {
   const tags = post.tags.slice(0, 3)
     .map((t) => `<span class="chip">${escapeHtml(t)}</span>`).join('');
   return `
-    <a class="post-card glow-card reveal" href="${href}" aria-label="阅读文章：${escapeHtml(post.title)}">
+    <a class="post-card reveal" href="${href}" aria-label="阅读文章：${escapeHtml(post.title)}">
       <div class="tags">${tags}</div>
       <h3>${escapeHtml(post.title)}</h3>
       <p class="excerpt">${escapeHtml(post.excerpt || '（无摘要）')}</p>
@@ -129,18 +129,6 @@ function skeletonCards(n = 6) {
 }
 
 
-/* 鼠标跟随的 glow（卡片 ::after 定位） */
-function bindGlowCards(root = document) {
-  root.querySelectorAll('.glow-card').forEach((card) => {
-    if (card.dataset.glowBound) return;
-    card.dataset.glowBound = '1';
-    card.addEventListener('pointermove', (e) => {
-      const rect = card.getBoundingClientRect();
-      card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
-      card.style.setProperty('--my', `${e.clientY - rect.top}px`);
-    });
-  });
-}
 
 /* ================= 首页 ================= */
 if (page === 'home') {
@@ -186,7 +174,6 @@ if (page === 'home') {
         grid.innerHTML = '';
       }
       grid.insertAdjacentHTML('beforeend', data.posts.map(cardHtml).join(''));
-      bindGlowCards(grid);
       state.loaded += data.posts.length;
       counter.textContent = String(data.total);
       const navPC = document.getElementById('navPostCount');
