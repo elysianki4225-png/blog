@@ -621,7 +621,7 @@ $('passwordForm').addEventListener('submit', async (e) => {
       await api('/api/admin/password', { method: 'POST', body: { current, next } });
     }
     form.reset();
-    showSnackbar('密码已更新 ✓');
+    showSnackbar('密码已更新');
   } catch (err) {
     showSnackbar(err?.status === 400 ? '当前密码不正确' : `修改失败：${err.message}`);
   }

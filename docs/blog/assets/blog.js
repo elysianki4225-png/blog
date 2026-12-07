@@ -339,7 +339,7 @@ if (page === 'post') {
       btn.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(pre.innerText.replace(/\n复制$/, ''));
-          btn.textContent = '已复制 ✓';
+          btn.textContent = '已复制';
           setTimeout(() => { btn.textContent = '复制'; }, 1600);
         } catch {
           showSnackbar('复制失败，请手动选择代码');

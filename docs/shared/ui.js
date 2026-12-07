@@ -3,12 +3,19 @@
  */
 import { SITE } from './site.js';
 
-/* ---------- 主题（M3 亮/暗） ---------- */
+/* ---------- 主题（M3 亮/暗，参考 Java 仓库的切换动画） ----------
+ * 优先 View Transitions：从主题按钮位置以圆形 clip-path 展开新主题快照；
+ * 不支持时退化为目标组件上的颜色过渡（.theme-animating）。
+ * 用户偏好 reduced-motion 时直接即时切换。
+ */
 export function initTheme() {
   const saved = localStorage.getItem('blog_theme');
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   applyTheme(saved || (prefersDark ? 'dark' : 'light'));
 }
+
+let themeAnimTimer = null;
+let activeTransition = null;
 
 export function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
@@ -16,10 +23,58 @@ export function applyTheme(theme) {
   document.querySelectorAll('[data-theme-icon]').forEach((el) => {
     el.style.display = el.dataset.themeIcon === (theme === 'dark' ? 'sun' : 'moon') ? '' : 'none';
   });
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#141218' : '#FEF7FF');
 }
 
-export function toggleTheme() {
+export function toggleTheme(event) {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  const root = document.documentElement;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  clearTimeout(themeAnimTimer);
+
+  // 图标按钮的中心作为圆形揭示的圆心；拿不到坐标时退回视口中心
+  const btn = event?.target?.closest?.('[data-theme-toggle]') || null;
+  const rect = btn?.getBoundingClientRect();
+  const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+  const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
+  const radius = Math.ceil(Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)));
+  const originX = String(Math.round(x)) + 'px';
+  const originY = String(Math.round(y)) + 'px';
+
+  const clearReveal = () => {
+    root.classList.remove('theme-reveal');
+    root.style.removeProperty('--theme-origin-x');
+    root.style.removeProperty('--theme-origin-y');
+    root.style.removeProperty('--theme-radius');
+  };
+
+  if (!reduceMotion && typeof document.startViewTransition === 'function') {
+    root.style.setProperty('--theme-origin-x', originX);
+    root.style.setProperty('--theme-origin-y', originY);
+    root.style.setProperty('--theme-radius', radius + 'px');
+    root.classList.add('theme-reveal');
+    if (activeTransition) { try { activeTransition.skipTransition(); } catch { /* 快速连点 */ } }
+    try {
+      const transition = document.startViewTransition(() => applyTheme(next));
+      activeTransition = transition;
+      const done = () => {
+        if (activeTransition !== transition) return;
+        activeTransition = null;
+        clearReveal();
+      };
+      transition.finished.then(done, done);
+      return;
+    } catch {
+      clearReveal(); /* 落到下面的颜色过渡回退 */ }
+  }
+
+  if (!reduceMotion) {
+    root.classList.add('theme-animating');
+    applyTheme(next);
+    themeAnimTimer = setTimeout(() => root.classList.remove('theme-animating'), 480);
+    return;
+  }
   applyTheme(next);
 }
 
