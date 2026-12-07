@@ -1,0 +1,30 @@
+[package]
+name = "blog-backend"
+version = "0.1.0"
+edition = "2021"
+description = "霓光博客 — 轻量级 Rust 博客后端（axum + SQLite）"
+license = "MIT"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["fs", "trace", "compression-br", "compression-gzip", "compression-deflate"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.8", features = ["sqlite", "runtime-tokio", "migrate"] }
+argon2 = "0.5"
+rand = "0.8"
+hex = "0.4"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+ammonia = "4"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "2"
+
+[profile.release]
+# 小 VPS 也能扛住的轻量构建
+opt-level = 2
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
