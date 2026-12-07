@@ -1,17 +1,18 @@
 /**
- * 霓光博客 · 共享 UI 助手：主题、抽屉、Snackbar、确认对话框、Reveal 动效
+ * 共享 UI 助手：主题、抽屉、Snackbar、确认对话框、Reveal 动效、站点名
  */
+import { SITE } from './site.js';
 
 /* ---------- 主题（M3 亮/暗） ---------- */
 export function initTheme() {
-  const saved = localStorage.getItem('nebula_theme');
+  const saved = localStorage.getItem('blog_theme');
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   applyTheme(saved || (prefersDark ? 'dark' : 'light'));
 }
 
 export function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  localStorage.setItem('nebula_theme', theme);
+  localStorage.setItem('blog_theme', theme);
   document.querySelectorAll('[data-theme-icon]').forEach((el) => {
     el.style.display = el.dataset.themeIcon === (theme === 'dark' ? 'sun' : 'moon') ? '' : 'none';
   });
@@ -20,6 +21,19 @@ export function applyTheme(theme) {
 export function toggleTheme() {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   applyTheme(next);
+}
+
+/* ---------- 站点名（全站统一） ----------
+ * pageTitle：当前页面标题（如文章标题），为空则只显示站点名。
+ * siteName：调用方拿到的 /api/health 站点名；为空则用 site.js 里的默认值。
+ */
+export function initSite(pageTitle, siteName) {
+  const name = (siteName && String(siteName).trim()) || SITE.name;
+  document.querySelectorAll('[data-site-name]').forEach((el) => {
+    el.textContent = name;
+  });
+  document.title = pageTitle ? `${pageTitle} · ${name}` : name;
+  return name;
 }
 
 /* ---------- 移动端抽屉 ---------- */
@@ -64,7 +78,7 @@ export function confirmDialog({ title, message, confirmText = '确定', danger =
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop open';
     backdrop.innerHTML = `
-      <div class="modal glass-strong" role="dialog" aria-modal="true" aria-label="${escapeAttr(title)}">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="${escapeAttr(title)}">
         <h3>${escapeAttr(title)}</h3>
         <p>${escapeAttr(message)}</p>
         <div class="modal-actions">

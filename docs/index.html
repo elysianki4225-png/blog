@@ -3,27 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>霓光博客 · Nebula Blog</title>
-  <meta name="description" content="一个轻量级、自托管的 Rust 博客：GitHub Pages 预览站入口（博客前台 / 管理员面板）。" />
+  <title>博客 · 预览站</title>
+  <meta name="description" content="GitHub Pages 预览站入口（博客前台 / 管理员面板）。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%236750a4'/%3E%3Ccircle cx='50' cy='50' r='17' fill='%23fff' opacity='.92'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Serif:opsz,wght@8..144,500;8..144,700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Serif:opsz,wght@8..144,600;8..144,700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./shared/tokens.css" />
   <style>
-    .landing { min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; padding: 40px 20px; text-align: center; position: relative; }
-    .landing-mark { width: 92px; height: 92px; filter: drop-shadow(0 12px 32px rgba(103,80,164,.45)); animation: float-mark 5s ease-in-out infinite; }
-    @keyframes float-mark { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
-    .landing h1 { font-family: var(--font-display); font-size: clamp(2rem, 6vw, 3.2rem); margin: 0; font-weight: 700; letter-spacing: -.01em; }
-    .landing h1 span { background: linear-gradient(135deg, var(--md-primary), var(--md-tertiary)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-    .landing p.lead { margin: 0; color: var(--md-on-surface-variant); max-width: 520px; line-height: 1.8; }
-    .entry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 340px)); gap: 20px; width: min(760px, 100%); }
-    .entry-card { padding: 28px 26px; text-decoration: none; color: inherit; text-align: left; display: flex; flex-direction: column; gap: 12px; border-radius: var(--shape-xl); }
-    .entry-card:hover { transform: translateY(-6px); }
-    .entry-emoji { font-size: 38px; }
-    .entry-card h2 { margin: 0; font-size: 20px; font-family: var(--font-display); }
-    .entry-card p { margin: 0; color: var(--md-on-surface-variant); font-size: 13.5px; line-height: 1.7; }
-    .entry-cta { margin-top: auto; font-weight: 700; color: var(--md-primary); font-size: 14px; display: flex; align-items: center; gap: 6px; }
+    .landing { min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; padding: 40px 20px; text-align: center; }
+    .landing h1 { font-family: var(--font-display); font-size: clamp(1.8rem, 5vw, 2.6rem); margin: 0; font-weight: 600; color: var(--md-on-surface); }
+    .landing p.lead { margin: 0; color: var(--md-on-surface-variant); max-width: 520px; line-height: 1.8; font-size: 15px; }
+    .entry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 340px)); gap: 16px; width: min(760px, 100%); }
+    .entry-card { padding: 26px 24px; text-decoration: none; color: inherit; text-align: left; display: flex; flex-direction: column; gap: 10px; border-radius: var(--shape-xl); }
+    .entry-card h2 { margin: 0; font-size: 19px; font-family: var(--font-display); font-weight: 600; }
+    .entry-card p { margin: 0; color: var(--md-on-surface-variant); font-size: 13px; line-height: 1.7; }
+    .entry-cta { margin-top: auto; font-weight: 600; color: var(--md-primary); font-size: 14px; display: flex; align-items: center; gap: 6px; }
     .deploy-line { display: flex; align-items: center; gap: 10px; max-width: 100%; overflow-x: auto; background: #17141f; color: #d7f5df; border-radius: var(--shape-m); padding: 12px 16px; font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }
     .deploy-line b { color: #8affc1; user-select: all; font-weight: 500; }
     .foot { color: var(--md-on-surface-variant); font-size: 12px; line-height: 1.8; }
@@ -31,23 +26,19 @@
   </style>
 </head>
 <body>
-  <div class="aurora-bg" aria-hidden="true"><div class="aurora-blob-3"></div><div class="aurora-blob-4"></div></div>
   <main class="landing">
-    <svg class="landing-mark" viewBox="0 0 100 100" role="img" aria-label="霓光博客"><defs><radialGradient id="lg" cx="40%" cy="35%"><stop offset="0" stop-color="#b388ff"/><stop offset=".55" stop-color="#6750a4"/><stop offset="1" stop-color="#311b92"/></radialGradient></defs><circle cx="50" cy="50" r="46" fill="url(#lg)"/><circle cx="50" cy="50" r="17" fill="#fff" opacity=".94"/><circle cx="50" cy="50" r="7" fill="#6750a4" opacity=".8"/></svg>
-    <h1>霓光博客 <span>Nebula Blog</span></h1>
-    <p class="lead">毛玻璃 × Material You 的轻量自托管博客 —— Rust (axum) 后端 · SQLite 存储 · 一条命令部署到你的 VPS。<br />这是 GitHub Pages 预览站，界面内置演示数据。</p>
+    <h1><span data-site-name>博客</span></h1>
+    <p class="lead">自托管博客（Rust + SQLite，Material You 界面）。这里是 GitHub Pages 预览站，界面内置演示数据，不连接真实后端。</p>
 
     <div class="entry-grid">
-      <a class="entry-card glass card card-hover" href="./blog/">
-        <span class="entry-emoji">📖</span>
+      <a class="entry-card card card-hover" href="./blog/">
         <h2>博客前台</h2>
-        <p>极光玻璃 Hero、文章瀑布流、标签过滤、全文搜索、RSS 订阅、亮/暗主题、移动端抽屉导航。</p>
+        <p>文章瀑布流、标签过滤、全文搜索、RSS、亮/暗主题、移动端抽屉导航。</p>
         <span class="entry-cta">开始阅读 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
       </a>
-      <a class="entry-card glass card card-hover" href="./admin/">
-        <span class="entry-emoji">🛠️</span>
+      <a class="entry-card card card-hover" href="./admin/">
         <h2>管理员面板</h2>
-        <p>仪表盘统计、Markdown 实时预览编辑器、草稿 / 发布、标签管理、修改密码。登录任意密码即可进入预览。</p>
+        <p>仪表盘、Markdown 编辑器、草稿 / 发布、标签、修改密码。预览模式任意密码可登录。</p>
         <span class="entry-cta">进入后台 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
       </a>
     </div>
@@ -56,7 +47,12 @@
       <span style="color:#8a83a3">$</span> <b>curl -fsSL https://raw.githubusercontent.com/elysianki4225-png/blog/main/deploy/install.sh | sudo bash</b>
     </div>
 
-    <p class="foot">正式部署后，<code>/</code> 直接进博客前台，<code>/admin</code> 进管理员面板，数据由你自己的服务器保存。<br /><a href="https://github.com/elysianki4225-png/blog" target="_blank" rel="noopener noreferrer">github.com/elysianki4225-png/blog</a></p>
+    <p class="foot">正式部署后，<code>/</code> 是博客前台，<code>/admin</code> 是管理员面板，数据保存在你自己的服务器。<br /><a href="https://github.com/elysianki4225-png/blog" target="_blank" rel="noopener noreferrer">github.com/elysianki4225-png/blog</a></p>
   </main>
+
+  <script type="module">
+    import { initSite } from './shared/ui.js';
+    initSite();
+  </script>
 </body>
 </html>

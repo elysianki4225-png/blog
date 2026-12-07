@@ -1,21 +1,21 @@
 /**
- * 霓光博客 · 前端 API 客户端（ES module，无构建步骤）
+ * 前端 API 客户端（ES module，无构建步骤）
  *
  * API 地址解析优先级：
  *   1. ?api=https://xxx 查询参数（会写入 localStorage，方便在 GitHub Pages 上联调真实后端）
- *   2. localStorage.nebula_api
+ *   2. localStorage.blog_api
  *   3. 同源（正式部署：Nginx 反代 /api → 127.0.0.1:8080）
  */
 
 const params = new URLSearchParams(window.location.search);
 const fromQuery = params.get('api');
 if (fromQuery) {
-  localStorage.setItem('nebula_api', fromQuery.replace(/\/+$/, ''));
+  localStorage.setItem('blog_api', fromQuery.replace(/\/+$/, ''));
 }
 
 export const API_BASE = (fromQuery
   ? fromQuery.replace(/\/+$/, '')
-  : localStorage.getItem('nebula_api')) || '';
+  : localStorage.getItem('blog_api')) || '';
 
 /** 是否曾被手动指定过 API（用于调试提示） */
 export const API_OVERRIDDEN = API_BASE !== '';
@@ -50,13 +50,12 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 
-/** 探测后端是否可用（用于决定演示模式） */
-export async function apiAvailable() {
+/** 读取后端健康信息（含站点名）；后端不可达时返回 null */
+export async function apiHealth() {
   try {
-    await api('/api/health');
-    return true;
+    return await api('/api/health');
   } catch {
-    return false;
+    return null;
   }
 }
 

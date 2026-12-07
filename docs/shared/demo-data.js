@@ -1,5 +1,5 @@
 /**
- * 霓光博客 · 预览模式（GitHub Pages 演示）数据
+ * 预览模式（GitHub Pages 演示）数据
  * 静态托管下没有后端，前台/后台会回落到这里的数据，仅供界面验收，不会持久化。
  */
 
@@ -7,22 +7,22 @@ export const DEMO_POSTS = [
   {
     id: 3,
     slug: 'glassmorphism-m3-design',
-    title: '毛玻璃 × Material You：霓光博客的设计语言',
-    excerpt: '从 M3 的色调板到 backdrop-filter 的性能边界，完整记录这套“极光玻璃”界面的设计取舍。',
+    title: 'Material You 与毛玻璃：设计取舍',
+    excerpt: '从 M3 色调板到 backdrop-filter 的边界，记录这套界面的取舍。',
     tags: ['设计', '前端'],
     published: true,
     view_count: 1284,
     created_at: '2026-11-20 09:00:00',
     updated_at: '2026-11-28 14:30:00',
     published_at: '2026-11-20 09:30:00',
-    content_md: '# 毛玻璃 × Material You\n\nMaterial You（M3）提供了一套以 **调色板** 和 **动态色彩** 为核心的设计令牌，glassmorphism 则通过 `backdrop-filter` 带来层次感。\n\n## 为什么是 glass + M3\n\n- M3 的圆角（12/16/28px）与半透明表面天然兼容\n- 衬线标题（Roboto Serif）+ 无衬线正文，阅读体验接近 Notion / Linear\n\n> 好的界面不是加得多，而是每一层都有理由存在。\n\n## 代码实现\n\n```css\n.glass {\n  background: var(--glass-bg);\n  backdrop-filter: blur(22px) saturate(1.6);\n}\n```\n\n最终效果就是你正在看的这个页面。',
-    content_html: '<h1>毛玻璃 × Material You</h1><p>Material You（M3）提供了一套以 <strong>调色板</strong> 和 <strong>动态色彩</strong> 为核心的设计令牌，glassmorphism 则通过 <code>backdrop-filter</code> 带来层次感。</p><h2>为什么是 glass + M3</h2><ul><li>M3 的圆角（12/16/28px）与半透明表面天然兼容</li><li>衬线标题 + 无衬线正文，阅读体验接近 Notion / Linear</li></ul><blockquote><p>好的界面不是加得多，而是每一层都有理由存在。</p></blockquote><h2>代码实现</h2><pre><code>.glass {\n  background: var(--glass-bg);\n  backdrop-filter: blur(22px) saturate(1.6);\n}</code></pre><p>最终效果就是你正在看的这个页面。</p>',
+    content_md: '# Material You 与毛玻璃\n\nMaterial You（M3）提供了一套以 **调色板** 为核心的设计令牌，backdrop-filter 则用于少数需要层次感的地方。\n\n## 取舍\n\n- 内容卡片用 M3 实色表面，保证任何背景下的对比度\n- 毛玻璃只留给吸顶应用栏，其它地方一律去玻璃化\n- 衬线标题 + 无衬线正文\n\n> 每一层样式都要有存在的理由。\n\n## 应用栏样式\n\n```css\n.glass {\n  background: var(--glass-bg);\n  backdrop-filter: blur(14px);\n}\n```',
+    content_html: '<h1>Material You 与毛玻璃</h1><p>Material You（M3）提供了一套以 <strong>调色板</strong> 为核心的设计令牌，backdrop-filter 则用于少数需要层次感的地方。</p><h2>取舍</h2><ul><li>内容卡片用 M3 实色表面，保证任何背景下的对比度</li><li>毛玻璃只留给吸顶应用栏，其它地方一律去玻璃化</li><li>衬线标题 + 无衬线正文</li></ul><blockquote><p>每一层样式都要有存在的理由。</p></blockquote><h2>应用栏样式</h2><pre><code>.glass {\n  background: var(--glass-bg);\n  backdrop-filter: blur(14px);\n}</code></pre>',
   },
   {
     id: 2,
     slug: 'cloudflare-origin-cert-guide',
-    title: 'Cloudflare 橙色云小黄云回源：三招彻底搞定',
-    excerpt: 'Full / Full(Strict) / Flexible 怎么选？源站自签名证书怎么签？本文一次讲清。',
+    title: 'Cloudflare 橙色云回源：三种 SSL 模式',
+    excerpt: 'Flexible、Full、Full (Strict) 的区别，以及源站自签名证书怎么签。',
     tags: ['部署', 'Cloudflare'],
     published: true,
     view_count: 986,
@@ -36,15 +36,15 @@ export const DEMO_POSTS = [
     id: 1,
     slug: 'why-rust-blog-backend',
     title: '用 Rust 写博客后端，真的有必要吗？',
-    excerpt: 'axum + SQLite 的单二进制博客，5 美元 VPS 上内存占用 12MB。性能不是重点，重点是省心。',
+    excerpt: 'axum + SQLite 的单二进制博客：够用，备份也方便。',
     tags: ['Rust', '后端'],
     published: true,
     view_count: 2103,
     created_at: '2026-11-05 08:00:00',
     updated_at: '2026-11-09 19:40:00',
     published_at: '2026-11-05 09:00:00',
-    content_md: '# 用 Rust 写博客后端\n\n一个博客后端真正需要的资源有多少？\n\n- CPU：发布文章时渲染一次 Markdown，微秒级\n- 内存：12MB（PSS），nginx 都比它胖\n- 磁盘：SQLite 单文件，备份 = 复制一个文件\n\n```bash\nps -o rss= -p $(pgrep blog-backend)\n```\n\n部署完就可以十年不用管。',
-    content_html: '<h1>用 Rust 写博客后端</h1><p>一个博客后端真正需要的资源有多少？</p><ul><li>CPU：发布文章时渲染一次 Markdown，微秒级</li><li>内存：12MB（PSS），nginx 都比它胖</li><li>磁盘：SQLite 单文件，备份 = 复制一个文件</li></ul><pre><code>ps -o rss= -p $(pgrep blog-backend)</code></pre><p>部署完就可以十年不用管。</p>',
+    content_md: '# 用 Rust 写博客后端\n\n一个博客后端需要多少资源？\n\n- CPU：发布文章时渲染一次 Markdown\n- 内存：常驻占用很低\n- 磁盘：SQLite 单文件，备份就是复制一个文件\n\n```bash\nps -o rss= -p $(pgrep blog-backend)\n```',
+    content_html: '<h1>用 Rust 写博客后端</h1><p>一个博客后端需要多少资源？</p><ul><li>CPU：发布文章时渲染一次 Markdown</li><li>内存：常驻占用很低</li><li>磁盘：SQLite 单文件，备份就是复制一个文件</li></ul><pre><code>ps -o rss= -p $(pgrep blog-backend)</code></pre>',
   },
   {
     id: 4,

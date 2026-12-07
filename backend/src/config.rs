@@ -12,6 +12,8 @@ pub struct Config {
     pub static_dir: String,
     /// 站点对外的基础 URL（用于 RSS/分享链接），例如 https://blog.example.com
     pub public_base_url: String,
+    /// 站点名（RSS 标题、/api/health 带回，前端展示）。默认为“我的博客”。
+    pub site_name: String,
     /// 会话 Cookie 是否加 Secure 标记（HTTPS 部署时为 true）
     pub cookie_secure: bool,
     /// 仅在首次启动、数据库里还没有管理员时使用：明文密码，会被哈希后入库。
@@ -38,6 +40,12 @@ impl Config {
             .trim_end_matches('/')
             .to_string();
 
+        let site_name = std::env::var("SITE_NAME")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "我的博客".to_string());
+
         let cookie_secure = std::env::var("COOKIE_SECURE")
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
@@ -52,6 +60,7 @@ impl Config {
             database_url,
             static_dir,
             public_base_url,
+            site_name,
             cookie_secure,
             admin_password,
             reset_admin_password,

@@ -2,7 +2,7 @@
 name = "blog-backend"
 version = "0.1.0"
 edition = "2021"
-description = "霓光博客 — 轻量级 Rust 博客后端（axum + SQLite）"
+description = "自托管博客后端（axum + SQLite）"
 license = "MIT"
 
 [dependencies]

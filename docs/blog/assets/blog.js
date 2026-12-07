@@ -1,5 +1,5 @@
 /**
- * 霓光博客 · 前台逻辑（index.html 与 post.html 共用）
+ * 博客前台逻辑（index.html 与 post.html 共用）
  *
  * 数据策略：
  *  - 正常部署：走同源 /api（Nginx 反代到 Rust 后端）
@@ -7,15 +7,17 @@
  */
 
 import {
-  api, apiAvailable, escapeHtml, formatDate, readingTime, coverHue,
+  api, apiHealth, escapeHtml, formatDate, readingTime,
 } from '../../shared/api.js';
 import {
-  initTheme, toggleTheme, bindDrawer, showSnackbar, revealOnScroll,
+  initTheme, toggleTheme, bindDrawer, showSnackbar, revealOnScroll, initSite,
 } from '../../shared/ui.js';
 import { DEMO_POSTS, DEMO_TAGS } from '../../shared/demo-data.js';
 
 /* ================= 通用初始化 ================= */
 initTheme();
+const HEALTH = await apiHealth();
+initSite(undefined, HEALTH?.site_name);
 document.querySelectorAll('[data-theme-toggle]').forEach((btn) =>
   btn.addEventListener('click', toggleTheme));
 document.querySelectorAll('#footerYear').forEach((el) => {
@@ -41,8 +43,8 @@ if (fab) {
 
 const page = document.body.dataset.page;
 
-/* 后端可用性探测（一次性） */
-const DEMO = !(await apiAvailable());
+/* 后端可用性探测（上面 /api/health 已探测过，直接复用） */
+const DEMO = !HEALTH;
 const demoBanner = document.getElementById('demoBanner');
 if (DEMO && demoBanner) {
   demoBanner.hidden = false;
@@ -104,10 +106,6 @@ async function fetchTags() {
 }
 
 /* ================= 文章卡片 ================= */
-function coverStyle(seed) {
-  const h = coverHue(seed);
-  return `background: linear-gradient(135deg, hsl(${h} 72% 58% / .95) 0%, hsl(${(h + 48) % 360} 68% 46% / .95) 100%);`;
-}
 function glyphOf(title) {
   const m = String(title).trim().match(/[\p{L}\p{N}\p{Emoji}]/u);
   return m ? m[0].toUpperCase() : '文';
@@ -117,8 +115,8 @@ function cardHtml(post) {
   const tags = post.tags.slice(0, 3)
     .map((t) => `<span class="chip">${escapeHtml(t)}</span>`).join('');
   return `
-    <a class="post-card glass card card-hover reveal" href="${href}" aria-label="阅读文章：${escapeHtml(post.title)}">
-      <div class="post-card-cover" style="${coverStyle(post.slug)}"><span class="glyph">${escapeHtml(glyphOf(post.title))}</span></div>
+    <a class="post-card card card-hover reveal" href="${href}" aria-label="阅读文章：${escapeHtml(post.title)}">
+      <div class="post-card-cover"><span class="glyph">${escapeHtml(glyphOf(post.title))}</span></div>
       <div class="post-card-body">
         <div class="post-card-tags">${tags}</div>
         <h3>${escapeHtml(post.title)}</h3>
@@ -297,9 +295,7 @@ if (page === 'post') {
   }
 
   function renderPost(post) {
-    document.title = `${post.title} · 霓光博客`;
-    const cover = document.getElementById('postCover');
-    cover.setAttribute('style', coverStyle(post.slug));
+    initSite(post.title, HEALTH?.site_name);
     document.getElementById('postCoverGlyph').textContent = glyphOf(post.title);
     document.getElementById('postTitle').textContent = post.title;
     document.getElementById('postDate').textContent = formatDate(post.published_at || post.created_at);
@@ -372,8 +368,8 @@ if (page === 'post') {
       const older = posts[idx + 1];
       const nav = document.getElementById('postNav');
       nav.innerHTML = `
-        ${older ? `<a class="post-nav-card glass card-hover" href="./post.html?slug=${encodeURIComponent(older.slug)}"><small>← 上一篇</small><strong>${escapeHtml(older.title)}</strong></a>` : '<span></span>'}
-        ${newer ? `<a class="post-nav-card glass card-hover next" href="./post.html?slug=${encodeURIComponent(newer.slug)}"><small>下一篇 →</small><strong>${escapeHtml(newer.title)}</strong></a>` : '<span></span>'}`;
+        ${older ? `<a class="post-nav-card card card-hover" href="./post.html?slug=${encodeURIComponent(older.slug)}"><small>← 上一篇</small><strong>${escapeHtml(older.title)}</strong></a>` : '<span></span>'}
+        ${newer ? `<a class="post-nav-card card card-hover next" href="./post.html?slug=${encodeURIComponent(newer.slug)}"><small>下一篇 →</small><strong>${escapeHtml(newer.title)}</strong></a>` : '<span></span>'}`;
     } catch { /* 静默：导航是锦上添花 */ }
   }
 

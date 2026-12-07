@@ -1,4 +1,4 @@
-//! 霓光博客后端入口：配置 → 数据库迁移 → 路由 → 静态托管。
+//! 博客后端入口：配置 → 数据库迁移 → 路由 → 静态托管。
 //!
 //! 目录约定（deploy 脚本与本地开发一致）：
 //!   STATIC_DIR/
@@ -85,7 +85,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(TraceLayer::new_for_http());
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
-    tracing::info!("霓光博客后端启动，监听 http://{bind}");
+    tracing::info!("博客后端启动，监听 http://{bind}");
     axum::serve(listener, app).await?;
     Ok(())
 }

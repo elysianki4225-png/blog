@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# 霓光博客 · 一键部署脚本（Ubuntu / Debian）
+# 自托管博客 · 一键部署脚本（Ubuntu / Debian）
 #
 # 用法（推荐）：
 #   curl -fsSL https://raw.githubusercontent.com/elysianki4225-png/blog/main/deploy/install.sh | sudo bash
@@ -11,6 +11,7 @@
 #   --nip yes|no               无域名时是否使用 随机前缀.IP.nip.io（默认交互式询问）
 #   --reset-password PW        部署后把管理员密码重置为 PW（≥8 位）
 #   --admin-password PW        首次部署使用指定管理员密码（≥8 位，默认随机生成）
+#   --name NAME                博客名字（RSS / 前后台显示，默认“我的博客”）
 #   --uninstall [--purge]      卸载（--purge 连同数据一起删除）
 #   -y, --yes                  全部使用默认值，不交互（首次部署用 nip.io，CF=no）
 #   -h, --help                 显示帮助
@@ -42,6 +43,7 @@ OPT_CF="${BLOG_CF:-ask}"          # ask|yes|no
 OPT_NIP="${BLOG_NIP:-ask}"        # ask|yes|no
 OPT_ADMIN_PASSWORD="${BLOG_ADMIN_PASSWORD:-}"
 OPT_RESET_PASSWORD="${BLOG_RESET_PASSWORD:-}"
+OPT_NAME="${BLOG_NAME:-}"
 ASSUME_YES=0
 UNINSTALL=0
 PURGE=0
@@ -70,7 +72,7 @@ banner() {
  | |\  |  __/| |  | | (_| | |_) | |_| | (_| |
  |_| \_|\___||_|  |_|\__,_|_.__/ \__,_|\__, |
                                         |___/
-   霓光博客 · 一键部署（Ubuntu / Debian）
+   自托管博客 · 一键部署
 
 EOF
 }
@@ -85,6 +87,7 @@ while [[ $# -gt 0 ]]; do
     --nip)            OPT_NIP="${2:?--nip 需要 yes|no}"; shift 2 ;;
     --reset-password) OPT_RESET_PASSWORD="${2:?--reset-password 需要一个值}"; shift 2 ;;
     --admin-password) OPT_ADMIN_PASSWORD="${2:?--admin-password 需要一个值}"; shift 2 ;;
+    --name)           OPT_NAME="${2:?--name 需要一个值}"; shift 2 ;;
     --uninstall)      UNINSTALL=1; shift ;;
     --purge)          PURGE=1; shift ;;
     -y|--yes)         ASSUME_YES=1; shift ;;
@@ -108,7 +111,7 @@ esac
 # =============================================================================
 if [[ $UNINSTALL -eq 1 ]]; then
   banner
-  log "开始卸载霓光博客……"
+  log "开始卸载……"
   systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
   rm -f "/etc/systemd/system/${SERVICE_NAME}.service"
   systemctl daemon-reload || true
@@ -159,11 +162,12 @@ DOMAIN=""
 CF_PROXIED=0
 USE_NIP=0
 STATE_FILE="${CONF_DIR}/.deploy-state"   # 上次部署选择，保证重跑不换域名
-STATE_DOMAIN=""; STATE_CF="0"; STATE_IP_MODE=""
+STATE_DOMAIN=""; STATE_CF="0"; STATE_IP_MODE=""; STATE_NAME=""
 if [[ -f "$STATE_FILE" ]]; then
   STATE_DOMAIN="$(sed -n 's/^DOMAIN=//p' "$STATE_FILE" | head -1)"
   STATE_CF="$(sed -n 's/^CF_PROXIED=//p' "$STATE_FILE" | head -1 || echo 0)"
   STATE_IP_MODE="$(sed -n 's/^IP_MODE=//p' "$STATE_FILE" | head -1)"
+  STATE_NAME="$(sed -n 's/^NAME=//p' "$STATE_FILE" | head -1)"
 fi
 
 if [[ -n "$OPT_DOMAIN" ]]; then
@@ -235,6 +239,20 @@ else
   TLS_MODE="http"        # 纯 IP，裸 HTTP
   warn "将以纯 HTTP 提供服务（http://${PUBLIC_IPV4}）。Cookie 不加 Secure，介意请绑一个域名。"
 fi
+
+# =============================================================================
+# 站点名（RSS 标题、前后台显示；可用 --name 覆盖，重跑沿用上次）
+# =============================================================================
+if [[ -n "$OPT_NAME" ]]; then
+  SITE_NAME="$OPT_NAME"
+elif [[ -n "$STATE_NAME" ]]; then
+  SITE_NAME="$STATE_NAME"
+  ok "沿用上次部署的站点名: ${SITE_NAME}（需要更换请显式传 --name）"
+else
+  SITE_NAME="$(ask_text '博客的名字是' '我的博客')"
+fi
+SITE_NAME="${SITE_NAME//$'\n'/}"; SITE_NAME="${SITE_NAME//$'\r'/}"   # EnvironmentFile 不允许换行
+[[ -n "$SITE_NAME" ]] || SITE_NAME="我的博客"
 
 # =============================================================================
 # 第 2 步：系统依赖
@@ -315,12 +333,13 @@ elif [[ ! -f "$ENV_FILE" ]]; then
 fi
 
 {
-  echo "# 霓光博客运行时配置 —— 由 install.sh 生成于 ${TS}"
+  echo "# 博客运行时配置 —— 由 install.sh 生成于 ${TS}"
   echo "# 修改后执行：systemctl restart ${SERVICE_NAME}"
   echo "BIND=127.0.0.1:8080"
   echo "DATABASE_URL=sqlite:${DATA_DIR}/blog.db"
   echo "STATIC_DIR=${INSTALL_DIR}/docs"
   echo "PUBLIC_BASE_URL=${PUBLIC_BASE_URL}"
+  echo "SITE_NAME=${SITE_NAME}"
   echo "COOKIE_SECURE=${COOKIE_SECURE}"
   echo "RUST_LOG=info"
   if [[ -n "${ADMIN_PW:-}" ]]; then
@@ -339,7 +358,7 @@ chown root:root "$ENV_FILE"
 log "第 7/8 步 · 配置 systemd 服务……"
 cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
 [Unit]
-Description=Nebula Blog (Rust + SQLite)
+Description=Self-hosted Blog (Rust + SQLite)
 After=network.target
 Wants=network-online.target
 
@@ -502,6 +521,7 @@ ok "Nginx 已生效"
   printf 'CF_PROXIED=%s\n' "$CF_PROXIED"
   printf 'IP_MODE=%s\n' "$([[ -z "$DOMAIN" ]] && echo 1 || echo 0)"
   printf 'TLS_MODE=%s\n' "$TLS_MODE"
+  printf 'NAME=%s\n' "$SITE_NAME"
 } > "$STATE_FILE"
 chmod 600 "$STATE_FILE"
 
@@ -516,8 +536,9 @@ if [[ -n "$GENERATED_PASSWORD" || -n "${RESET_PW:-}" ]]; then
   fi
   umask 077
   {
-    echo "霓光博客 · 部署凭据（$(date '+%F %T')）"
+    echo "博客 · 部署凭据（$(date '+%F %T')）"
     echo "────────────────────────────"
+    echo "站点名:     ${SITE_NAME}"
     echo "博客前台:   ${PUBLIC_BASE_URL}/"
     echo "管理员面板: ${PUBLIC_BASE_URL}/admin"
     echo "管理员密码: ${PW_LINE}"
@@ -536,6 +557,7 @@ echo "  ${C_BOLD}管理员面板${C_RESET} ${PUBLIC_BASE_URL}/admin"
 [[ -n "$GENERATED_PASSWORD" ]] && echo "  ${C_BOLD}管理员密码${C_RESET} ${C_YELLOW}${GENERATED_PASSWORD}${C_RESET}  (已保存到 ${CRED_FILE})"
 [[ -n "${RESET_PW:-}" ]] && echo "  ${C_BOLD}管理员密码${C_RESET} ${C_YELLOW}已重置为您指定的密码${C_RESET}"
 echo
+echo "  ${C_BOLD}站点名  ${C_RESET} ${SITE_NAME}"
 if [[ "$TLS_MODE" == "cf" ]]; then
   warn "Cloudflare 橙色云模式：请在 CF 控制台把 SSL/TLS 模式设为「Full」（或「灵活 Flexible」也可）。"
   warn "源站已监听 443（自签证书）与 80，Full 模式可正常回源；Full (Strict) 则需要可信证书（可改用 CF Origin CA）。"
