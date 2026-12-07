@@ -11,11 +11,16 @@
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Serif:opsz,wght@8..144,600;8..144,700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./shared/tokens.css" />
   <style>
+    body { min-height: 100svh; }
+  </style>
+  <style>
     .landing { min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; padding: 40px 20px; text-align: center; }
     .landing h1 { font-family: var(--font-display); font-size: clamp(1.8rem, 5vw, 2.6rem); margin: 0; font-weight: 600; color: var(--md-on-surface); }
     .landing p.lead { margin: 0; color: var(--md-on-surface-variant); max-width: 520px; line-height: 1.8; font-size: 15px; }
     .entry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 340px)); gap: 16px; width: min(760px, 100%); }
-    .entry-card { padding: 26px 24px; text-decoration: none; color: inherit; text-align: left; display: flex; flex-direction: column; gap: 10px; border-radius: var(--shape-xl); }
+    .entry-card { padding: 26px 24px; box-shadow: var(--md-elevation-2); transition: transform var(--motion-medium) var(--ease-emphasized), box-shadow var(--motion-medium) var(--ease-emphasized); }
+    .entry-card:hover { transform: translateY(-4px); box-shadow: var(--md-elevation-3); }
+    .entry-card { text-decoration: none; color: inherit; text-align: left; display: flex; flex-direction: column; gap: 10px; border-radius: var(--shape-xl); }
     .entry-card h2 { margin: 0; font-size: 19px; font-family: var(--font-display); font-weight: 600; }
     .entry-card p { margin: 0; color: var(--md-on-surface-variant); font-size: 13px; line-height: 1.7; }
     .entry-cta { margin-top: auto; font-weight: 600; color: var(--md-primary); font-size: 14px; display: flex; align-items: center; gap: 6px; }
@@ -26,17 +31,19 @@
   </style>
 </head>
 <body>
+  <div class="ambient" aria-hidden="true"></div>
   <main class="landing">
-    <h1><span data-site-name>博客</span></h1>
-    <p class="lead">自托管博客（Rust + SQLite，Material You 界面）。这里是 GitHub Pages 预览站，界面内置演示数据，不连接真实后端。</p>
+    <span class="brand-mark" style="width:76px;height:76px;border-radius:22px;font-size:30px" data-brand-letter>博</span>
+    <h1 style="background:linear-gradient(120deg, var(--md-on-surface) 25%, var(--md-primary) 125%);-webkit-background-clip:text;background-clip:text;color:transparent"><span data-site-name>博客</span></h1>
+    <p class="lead">自托管博客（Rust + SQLite）。这里是 GitHub Pages 预览站，界面内置演示数据，不连接真实后端。</p>
 
     <div class="entry-grid">
-      <a class="entry-card card card-hover" href="./blog/">
+      <a class="entry-card glass-strong" href="./blog/">
         <h2>博客前台</h2>
         <p>文章瀑布流、标签过滤、全文搜索、RSS、亮/暗主题、移动端抽屉导航。</p>
         <span class="entry-cta">开始阅读 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
       </a>
-      <a class="entry-card card card-hover" href="./admin/">
+      <a class="entry-card glass-strong" href="./admin/">
         <h2>管理员面板</h2>
         <p>仪表盘、Markdown 编辑器、草稿 / 发布、标签、修改密码。预览模式任意密码可登录。</p>
         <span class="entry-cta">进入后台 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
