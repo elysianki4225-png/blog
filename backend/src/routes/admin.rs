@@ -302,33 +302,6 @@ pub async fn change_password(
     Ok(Json(json!({ "ok": true })))
 }
 
-/// GET /api/admin/posts/{id} —— 单篇完整文章（含草稿），供编辑器加载
-pub async fn get_post_admin(
-    State(state): State<AppState>,
-    _session: AdminSession,
-    Path(id): Path<i64>,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let sql = format!("SELECT {COLS} FROM posts p WHERE p.id = ?");
-    let row: Option<PostRow> = sqlx::query_as::<_, PostRow>(&sql)
-        .bind(id)
-        .fetch_optional(&state.pool)
-        .await?;
-    let row = row.ok_or(AppError::NotFound)?;
-    let tags = db::tags_of(&state.pool, row.id).await?;
-    let (content_md, content_html) = (row.content_md.clone(), row.content_html.clone());
-    let summary = row.into_summary(tags);
-    Ok(Json(json!({
-        #[serde(flatten)]
-        "post": summary,
-    })))
-}
-
-// 注意：上面 serde flatten 在 json! 里不生效，改为手动拼装。
-/// GET /api/admin/posts/{id} —— 单篇完整文章（含草稿），供编辑器加载
-/// （保留此单一实现）
-#[allow(dead_code)]
-fn _placeholder() {}
-
 /// POST /api/admin/posts/{id}/toggle-publish —— 快速切换发布状态
 pub async fn toggle_publish(
     State(state): State<AppState>,
