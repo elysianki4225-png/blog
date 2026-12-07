@@ -116,8 +116,10 @@ if [[ $UNINSTALL -eq 1 ]]; then
   nginx -t 2>/dev/null && systemctl reload nginx || true
   rm -f "$BIN_PATH"
   rm -rf "$INSTALL_DIR"
+  rm -rf /etc/ssl/blog   # 本脚本生成的自签源站证书（cf 模式）
   if [[ $PURGE -eq 1 ]]; then
     rm -rf "$DATA_DIR" "$CONF_DIR" "$CRED_FILE"
+    userdel "$APP_USER" 2>/dev/null || true
     ok "已卸载（含数据）。"
   else
     warn "已卸载，但保留了数据目录 ${DATA_DIR} 与配置 ${CONF_DIR}（--purge 可一并删除）。"
@@ -135,56 +137,83 @@ PUBLIC_IPV4="$(curl -fsS --max-time 8 https://api.ipify.org 2>/dev/null || curl 
 [[ -n "${PUBLIC_IPV4:-}" ]] || PUBLIC_IPV4="$(hostname -I 2>/dev/null | awk '{print $1}')"
 [[ -n "${PUBLIC_IPV4:-}" ]] && ok "检测到 IPv4: ${PUBLIC_IPV4}" || warn "未能自动检测 IPv4（将使用 127.0.0.1 占位，Nginx 仍可正常工作）"
 
+have_tty() { ( : < /dev/tty ) 2>/dev/null; }
+
 ask_yn() { # ask_yn "问题" "默认(y/n)" -> 返回 0=yes 1=no
   local question="$1" default="${2:-y}" answer
-  if [[ $ASSUME_YES -eq 1 ]]; then [[ "$default" == "y" ]]; return; fi
+  if [[ $ASSUME_YES -eq 1 ]] || ! have_tty; then [[ "$default" == "y" ]]; return; fi
   local hint="[Y/n]"; [[ "$default" == "n" ]] && hint="[y/N]"
-  read -r -p "$(printf '%s❓ %s%s ' "$C_YELLOW" "$question" "$C_RESET")${hint} " answer < /dev/tty || answer="$default"
+  read -r -p "$(printf '%s❓ %s%s ' "$C_YELLOW" "$question" "$C_RESET")${hint} " answer < /dev/tty 2>/dev/null || answer="$default"
   answer="${answer:-$default}"
   [[ "$answer" =~ ^[Yy](es)?$ ]]
 }
 
 ask_text() { # ask_text "问题" "默认值"
   local question="$1" default="${2:-}" answer
-  if [[ $ASSUME_YES -eq 1 ]]; then printf '%s' "$default"; return; fi
-  read -r -p "$(printf '%s❓ %s%s ' "$C_YELLOW" "$question" "$C_RESET")${default:+（默认 ${default}）} " answer < /dev/tty || answer="$default"
+  if [[ $ASSUME_YES -eq 1 ]] || ! have_tty; then printf '%s' "$default"; return; fi
+  read -r -p "$(printf '%s❓ %s%s ' "$C_YELLOW" "$question" "$C_RESET")${default:+（默认 ${default}）} " answer < /dev/tty 2>/dev/null || answer="$default"
   printf '%s' "${answer:-$default}"
 }
 
 DOMAIN=""
 CF_PROXIED=0
 USE_NIP=0
+STATE_FILE="${CONF_DIR}/.deploy-state"   # 上次部署选择，保证重跑不换域名
+STATE_DOMAIN=""; STATE_CF="0"; STATE_IP_MODE=""
+if [[ -f "$STATE_FILE" ]]; then
+  STATE_DOMAIN="$(sed -n 's/^DOMAIN=//p' "$STATE_FILE" | head -1)"
+  STATE_CF="$(sed -n 's/^CF_PROXIED=//p' "$STATE_FILE" | head -1 || echo 0)"
+  STATE_IP_MODE="$(sed -n 's/^IP_MODE=//p' "$STATE_FILE" | head -1)"
+fi
 
 if [[ -n "$OPT_DOMAIN" ]]; then
   DOMAIN="$OPT_DOMAIN"
   ok "使用指定域名: ${DOMAIN}"
+elif [[ -n "$STATE_DOMAIN" ]]; then
+  DOMAIN="$STATE_DOMAIN"
+  CF_PROXIED="${STATE_CF:-0}"
+  ok "沿用上次部署域名: ${DOMAIN}（需要更换域名请显式传 --domain）"
+elif [[ "$STATE_IP_MODE" == "1" && "$OPT_NIP" != "yes" ]]; then
+  : # 上次就是裸 IP 模式，继续裸 IP
 else
   echo
   log "这台机器的公网地址是：${C_BOLD}${PUBLIC_IPV4:-未知}${C_RESET}"
-  if ask_yn "你有域名吗？（A 记录 / CNAME 已解析到本机也可以）" "n"; then
-    DOMAIN="$(ask_text '请输入域名（例如 blog.example.com）' '')"
-    [[ -n "$DOMAIN" ]] || die "域名不能为空（或者选择无域名模式）。"
+  if [[ "$OPT_NIP" != "yes" ]]; then
+    if ask_yn "你有域名吗？（A 记录 / CNAME 已解析到本机也可以）" "n"; then
+      DOMAIN="$(ask_text '请输入域名（例如 blog.example.com）' '')"
+      [[ -n "$DOMAIN" ]] || die "域名不能为空（或者选择无域名模式）。"
+    fi
   fi
 fi
 
+# 无域名：按需生成 nip.io
+if [[ -n "$DOMAIN" ]]; then :; elif [[ "$OPT_NIP" == "no" ]]; then
+  : # 明确选择裸 IP
+elif [[ "$OPT_NIP" == "yes" ]]; then
+  USE_NIP=1
+elif [[ -z "$STATE_IP_MODE" ]]; then
+  # ask 模式：询问是否使用 nip.io（非交互环境自动取默认 yes）
+  if ask_yn "没有域名 —— 用「随机前缀.你的IP.nip.io」免费域名代替？（可被 Let's Encrypt 正常签发证书）" "y"; then
+    USE_NIP=1
+  fi
+fi
+if [[ $USE_NIP -eq 1 && -z "$DOMAIN" ]]; then
+  [[ -n "${PUBLIC_IPV4:-}" ]] || die "无法获取公网 IPv4，不能使用 nip.io 模式。"
+  PREFIX="blog-$(openssl rand -hex 3)"
+  DOMAIN="${PREFIX}.${PUBLIC_IPV4}.nip.io"
+  ok "已生成 nip.io 域名: ${DOMAIN}"
+fi
+
+# 域名需要询问 CF 橙色云时才询问（state 沿用 / --cf 显式给定则不重复问）
 if [[ -n "$DOMAIN" ]]; then
-  case "$OPT_CF" in
-    yes) CF_PROXIED=1 ;;
-    no)  CF_PROXIED=0 ;;
-    ask) ask_yn "域名套了 Cloudflare 橙色云（小黄云）吗？" "n" && CF_PROXIED=1 || CF_PROXIED=0 ;;
-  esac
-else
-  echo
-  case "$OPT_NIP" in
-    yes) USE_NIP=1 ;;
-    no)  USE_NIP=0 ;;
-    ask) ask_yn "没有域名 —— 用「随机前缀.你的IP.nip.io」免费域名代替？（可被 Let's Encrypt 正常签发证书）" "y" && USE_NIP=1 || USE_NIP=0 ;;
-  esac
-  if [[ $USE_NIP -eq 1 ]]; then
-    [[ -n "${PUBLIC_IPV4:-}" ]] || die "无法获取公网 IPv4，不能使用 nip.io 模式。"
-    PREFIX="blog-$(openssl rand -hex 3)"
-    DOMAIN="${PREFIX}.${PUBLIC_IPV4}.nip.io"
-    ok "已生成 nip.io 域名: ${DOMAIN}"
+  if [[ -z "$OPT_DOMAIN" && "$DOMAIN" == "$STATE_DOMAIN" ]]; then
+    : # 沿用上次部署，CF 设置也随 state 沿用
+  else
+    case "$OPT_CF" in
+      yes) CF_PROXIED=1 ;;
+      no)  CF_PROXIED=0 ;;
+      ask) ask_yn "域名套了 Cloudflare 橙色云（小黄云）吗？" "n" && CF_PROXIED=1 || CF_PROXIED=0 ;;
+    esac
   fi
 fi
 
@@ -360,6 +389,7 @@ fi
 # 第 8 步：Nginx 反代 + HTTPS
 # =============================================================================
 log "第 8/8 步 · 配置 Nginx 反向代理……"
+SKIP_NGINX_WRITE=0
 
 write_nginx_http_block() {
   cat <<EOF
@@ -389,22 +419,33 @@ EOF
 }
 
 rm -f /etc/nginx/sites-enabled/default
+mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
+
 
 case "$TLS_MODE" in
   http)
     write_nginx_http_block "_" "listen [::]:80;" > "$NGINX_SITE"
     ;;
   acme)
-    # 先放行 HTTP 给 certbot，签到证书后再强制 HTTPS
-    write_nginx_http_block "$DOMAIN" > "$NGINX_SITE"
-    ln -sf "$NGINX_SITE" "$NGINX_LINK"
-    nginx -t && systemctl reload nginx
-    log "调用 certbot 签发 Let's Encrypt 证书（HTTP-01）……"
-    if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect; then
-      ok "HTTPS 证书签发成功"
+    if [[ -d "/etc/letsencrypt/live/${DOMAIN}" ]]; then
+      # 已有证书：保留 certbot 管理下的 443 配置，不覆盖
+      SKIP_NGINX_WRITE=1
+      ok "检测到已有 Let's Encrypt 证书（/etc/letsencrypt/live/${DOMAIN}），保留现有 HTTPS 配置"
     else
-      warn "certbot 签发失败（常见原因：域名未解析到本机 / 80 端口未放行 / LE 频率限制）。已回退为 HTTP。"
-      TLS_MODE="acme-failed"
+      # 先放行 HTTP 给 certbot，签到证书后再强制 HTTPS
+      write_nginx_http_block "$DOMAIN" > "$NGINX_SITE"
+      ln -sf "$NGINX_SITE" "$NGINX_LINK"
+      nginx -t && systemctl reload nginx
+      log "调用 certbot 签发 Let's Encrypt 证书（HTTP-01）……"
+      if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect; then
+        ok "HTTPS 证书签发成功"
+      else
+        warn "certbot 签发失败（常见原因：域名未解析到本机 / 80 端口未放行 / LE 频率限制）。已回退为 HTTP。"
+        TLS_MODE="acme-failed"
+        # 回退后 RSS 等链接与 Cookie 安全标记也要换成 http，避免指向不可用的 https
+        sed -i -E "s|^PUBLIC_BASE_URL=.*|PUBLIC_BASE_URL=http://${DOMAIN}|; s|^COOKIE_SECURE=.*|COOKIE_SECURE=false|" "$ENV_FILE"
+        systemctl restart "$SERVICE_NAME"
+      fi
     fi
     ;;
   cf)
@@ -449,24 +490,37 @@ EOF
     ;;
 esac
 
-if [[ "$TLS_MODE" != "acme" ]]; then
+if [[ "$TLS_MODE" != "acme" && "$SKIP_NGINX_WRITE" != "1" ]]; then
   ln -sf "$NGINX_SITE" "$NGINX_LINK"
   nginx -t && systemctl reload nginx || systemctl restart nginx
 fi
 ok "Nginx 已生效"
 
+# 持久化部署选择（下次重跑沿用，IP/nip 不再失忆）
+{
+  printf 'DOMAIN=%s\n' "$DOMAIN"
+  printf 'CF_PROXIED=%s\n' "$CF_PROXIED"
+  printf 'IP_MODE=%s\n' "$([[ -z "$DOMAIN" ]] && echo 1 || echo 0)"
+  printf 'TLS_MODE=%s\n' "$TLS_MODE"
+} > "$STATE_FILE"
+chmod 600 "$STATE_FILE"
+
 # =============================================================================
 # 收尾：凭据文件 + 总结
 # =============================================================================
-if [[ -n "$GENERATED_PASSWORD" || -n "${RESET_PW:-}" || -n "${OPT_RESET_PASSWORD:-}" ]]; then
-  PW="${RESET_PW:-$GENERATED_PASSWORD}"
+if [[ -n "$GENERATED_PASSWORD" || -n "${RESET_PW:-}" ]]; then
+  if [[ -n "$GENERATED_PASSWORD" ]]; then
+    PW_LINE="$GENERATED_PASSWORD"          # 随机生成的密码：写入文件方便取用
+  else
+    PW_LINE="（您通过 --reset-password 指定，出于安全未记录）"
+  fi
   umask 077
   {
     echo "霓光博客 · 部署凭据（$(date '+%F %T')）"
     echo "────────────────────────────"
     echo "博客前台:   ${PUBLIC_BASE_URL}/"
     echo "管理员面板: ${PUBLIC_BASE_URL}/admin"
-    echo "管理员密码: ${PW}"
+    echo "管理员密码: ${PW_LINE}"
     echo "数据库:     ${DATA_DIR}/blog.db"
     echo "配置:       ${ENV_FILE}"
     echo "服务管理:   systemctl {status,restart} ${SERVICE_NAME}"

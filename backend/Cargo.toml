@@ -22,9 +22,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 thiserror = "2"
 
 [profile.release]
-# 小 VPS 也能扛住的轻量构建
-opt-level = 2
-lto = true
-codegen-units = 1
-strip = true
+# 小 VPS 友好的轻量构建：thin LTO + 默认并行 codegen，兼顾体积与内存峰值
+opt-level = 3
+lto = "thin"
 panic = "abort"
+strip = true
