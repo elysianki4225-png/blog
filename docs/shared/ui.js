@@ -24,7 +24,7 @@ export function applyTheme(theme) {
     el.style.display = el.dataset.themeIcon === (theme === 'dark' ? 'sun' : 'moon') ? '' : 'none';
   });
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', theme === 'dark' ? '#141218' : '#FEF7FF');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#111318' : '#F9F9FF');
 }
 
 export function toggleTheme(event) {

@@ -7,37 +7,37 @@
 
 /* ---------- 1. M3 颜色令牌（亮色） ---------- */
 :root {
-  --md-primary: #6750a4;
+  --md-primary: #0B57D0;
   --md-on-primary: #ffffff;
-  --md-primary-container: #eaddff;
-  --md-on-primary-container: #21005d;
-  --md-secondary: #625b71;
-  --md-secondary-container: #e8def8;
-  --md-on-secondary-container: #1d192b;
-  --md-tertiary: #7d5260;
-  --md-tertiary-container: #ffd8e4;
-  --md-on-tertiary-container: #31111d;
+  --md-primary-container: #D3E3FD;
+  --md-on-primary-container: #041E49;
+  --md-secondary: #535F70;
+  --md-secondary-container: #D7E3F8;
+  --md-on-secondary-container: #101C2B;
+  --md-tertiary: #3F5F8A;
+  --md-tertiary-container: #D6E4FF;
+  --md-on-tertiary-container: #0B1D34;
   --md-error: #b3261e;
   --md-error-container: #f9dedc;
   --md-on-error-container: #410e0b;
 
-  --md-surface: #fef7ff;
-  --md-surface-dim: #ded8e1;
-  --md-surface-container-lowest: #ffffff;
-  --md-surface-container-low: #f7f2fa;
-  --md-surface-container: #f3edf7;
-  --md-surface-container-high: #ece6f0;
-  --md-surface-container-highest: #e6e0e9;
-  --md-on-surface: #1d1b20;
-  --md-on-surface-variant: #49454f;
-  --md-outline: #79747e;
-  --md-outline-variant: #cac4d0;
+  --md-surface: #F9F9FF;
+  --md-surface-dim: #DAD9E1;
+  --md-surface-container-lowest: #FFFFFF;
+  --md-surface-container-low: #F3F3FA;
+  --md-surface-container: #EEEEF5;
+  --md-surface-container-high: #E8E8EF;
+  --md-surface-container-highest: #E2E2E9;
+  --md-on-surface: #191C20;
+  --md-on-surface-variant: #44474E;
+  --md-outline: #74777F;
+  --md-outline-variant: #C4C6CF;
 
   /* 毛玻璃 */
-  --glass-bg: rgba(254, 247, 255, 0.72);
-  --glass-bg-strong: rgba(254, 247, 255, 0.66);
-  --glass-border: rgba(74, 58, 99, 0.24);
-  --glass-blur: blur(20px) saturate(1.6);
+  --glass-bg: rgba(249, 249, 255, 0.72);
+  --glass-bg-strong: rgba(249, 249, 255, 0.66);
+  --glass-border: rgba(31, 45, 71, 0.22);
+  --glass-blur: blur(12px) saturate(1.15);
 
   /* M3 高度令牌 */
   --md-elevation-1: 0 1px 2px rgb(var(--shadow-tint) / .16), 0 1px 3px 1px rgb(var(--shadow-tint) / .09);
@@ -50,6 +50,11 @@
   --md-inverse-on-surface: #f5eff7;
 
   --page-bg: var(--md-surface);
+  --shadow-tint: 18 34 64;
+
+  --ambient: radial-gradient(1200px 800px at 12% -8%, color-mix(in srgb, var(--md-primary) 9%, transparent), transparent 62%),
+             radial-gradient(900px 700px at 102% 8%, color-mix(in srgb, var(--md-tertiary) 7%, transparent), transparent 60%),
+             radial-gradient(900px 900px at 60% 108%, color-mix(in srgb, var(--md-secondary) 6%, transparent), transparent 62%);
 
   /* 形状（M3 shape scale） */
   --shape-xs: 8px;
@@ -77,36 +82,36 @@
 
 /* ---------- 2. M3 颜色令牌（暗色） ---------- */
 [data-theme="dark"] {
-  --md-primary: #d0bcff;
-  --md-on-primary: #381e72;
-  --md-primary-container: #4f378b;
-  --md-on-primary-container: #eaddff;
-  --md-secondary: #ccc2dc;
-  --md-secondary-container: #4a4458;
-  --md-on-secondary-container: #e8def8;
-  --md-tertiary: #efb8c8;
-  --md-tertiary-container: #633b48;
-  --md-on-tertiary-container: #ffd8e4;
+  --md-primary: #A8C7FA;
+  --md-on-primary: #00315C;
+  --md-primary-container: #004A77;
+  --md-on-primary-container: #D3E3FD;
+  --md-secondary: #BBC7DB;
+  --md-secondary-container: #3F4A5C;
+  --md-on-secondary-container: #D7E3F8;
+  --md-tertiary: #A5C0E4;
+  --md-tertiary-container: #2E4560;
+  --md-on-tertiary-container: #D6E4FF;
   --md-error: #f2b8b5;
   --md-error-container: #8c1d18;
   --md-on-error-container: #f9dedc;
 
-  --md-surface: #141218;
-  --md-surface-dim: #141218;
-  --md-surface-container-lowest: #0f0d13;
-  --md-surface-container-low: #1d1b20;
-  --md-surface-container: #211f26;
-  --md-surface-container-high: #2b2930;
-  --md-surface-container-highest: #36343b;
-  --md-on-surface: #e6e0e9;
-  --md-on-surface-variant: #cac4d0;
-  --md-outline: #938f99;
-  --md-outline-variant: #49454f;
+  --md-surface: #111318;
+  --md-surface-dim: #111318;
+  --md-surface-container-lowest: #0C0E13;
+  --md-surface-container-low: #191B20;
+  --md-surface-container: #1D1F25;
+  --md-surface-container-high: #282A30;
+  --md-surface-container-highest: #33353B;
+  --md-on-surface: #E1E2E9;
+  --md-on-surface-variant: #C4C6CF;
+  --md-outline: #8E9099;
+  --md-outline-variant: #44474E;
 
   --glass-bg: rgba(20, 18, 24, 0.72);
-  --glass-bg-strong: rgba(38, 35, 45, 0.55);
-  --glass-border: rgba(235, 225, 245, 0.22);
-  --glass-blur: blur(20px) saturate(1.6);
+  --glass-bg-strong: rgba(29, 31, 37, 0.55);
+  --glass-border: rgba(225, 231, 242, 0.20);
+  --glass-blur: blur(12px) saturate(1.15);
 
   --md-elevation-1: 0 1px 2px rgb(var(--shadow-tint) / .45), 0 1px 3px 1px rgb(var(--shadow-tint) / .3);
   --md-elevation-2: 0 1px 2px rgb(var(--shadow-tint) / .5), 0 2px 6px 2px rgb(var(--shadow-tint) / .35);
@@ -119,9 +124,9 @@
   --page-bg: var(--md-surface);
   --shadow-tint: 0 0 0;
 
-  --ambient: radial-gradient(1200px 800px at 12% -8%, color-mix(in srgb, var(--md-primary) 26%, transparent), transparent 62%),
-             radial-gradient(900px 700px at 102% 8%, color-mix(in srgb, var(--md-tertiary) 22%, transparent), transparent 60%),
-             radial-gradient(900px 900px at 60% 108%, color-mix(in srgb, var(--md-secondary) 18%, transparent), transparent 62%);
+  --ambient: radial-gradient(1200px 800px at 12% -8%, color-mix(in srgb, var(--md-primary) 13%, transparent), transparent 62%),
+             radial-gradient(900px 700px at 102% 8%, color-mix(in srgb, var(--md-tertiary) 10%, transparent), transparent 60%),
+             radial-gradient(900px 900px at 60% 108%, color-mix(in srgb, var(--md-secondary) 8%, transparent), transparent 62%);
 
   color-scheme: dark;
 }
@@ -142,7 +147,7 @@ body {
   transition: background var(--motion-medium) var(--ease-emphasized);
 }
 
-::selection { background: var(--md-primary); color: var(--md-on-primary); }
+::selection { background: color-mix(in srgb, var(--md-primary) 26%, transparent); color: inherit; }
 
 :focus-visible {
   outline: 3px solid var(--md-primary);
@@ -202,25 +207,6 @@ body {
   user-select: none;
 }
 .brand:hover .brand-mark { transform: rotate(-6deg) scale(1.05); }
-
-/* 状态层（hover 0.08 / press 0.12 的 currentColor 叠加） */
-.stateful { position: relative; overflow: hidden; }
-.stateful::before {
-  content: ''; position: absolute; inset: 0; background: currentColor; opacity: 0;
-  transition: opacity var(--motion-fast) var(--ease-emphasized); pointer-events: none; border-radius: inherit;
-}
-.stateful:hover::before { opacity: 0.08; }
-.stateful:active::before { opacity: 0.12; }
-
-/* 鼠标跟随光斑的卡片 */
-.glow-card { position: relative; isolation: isolate; overflow: hidden; }
-.glow-card::after {
-  content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0;
-  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%),
-    color-mix(in srgb, var(--md-primary) 16%, transparent), transparent 60%);
-  transition: opacity var(--motion-medium) var(--ease-emphasized);
-}
-.glow-card:hover::after { opacity: 1; }
 
 /* 视图进场动画 */
 @keyframes view-in { from { opacity: 0; transform: translateY(14px); } }
