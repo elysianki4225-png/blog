@@ -118,6 +118,7 @@ if [[ $UNINSTALL -eq 1 ]]; then
   rm -f "$NGINX_SITE" "$NGINX_LINK"
   nginx -t 2>/dev/null && systemctl reload nginx || true
   rm -f "$BIN_PATH"
+  rm -f /usr/local/bin/blog-domain-apply /etc/sudoers.d/blog-domain-apply
   rm -rf "$INSTALL_DIR"
   rm -rf /etc/ssl/blog   # 本脚本生成的自签源站证书（cf 模式）
   if [[ $PURGE -eq 1 ]]; then
@@ -261,7 +262,7 @@ log "第 2/8 步 · 安装系统依赖（apt）……"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq \
-  ca-certificates curl git openssl sqlite3 \
+  ca-certificates curl git openssl sqlite3 sudo \
   build-essential pkg-config libssl-dev \
   nginx certbot python3-certbot-nginx > /tmp/blog-apt.log 2>&1 \
   || { tail -n 20 /tmp/blog-apt.log >&2; die "apt 安装失败，详见 /tmp/blog-apt.log"; }
@@ -341,6 +342,8 @@ fi
   echo "PUBLIC_BASE_URL=${PUBLIC_BASE_URL}"
   echo "SITE_NAME=${SITE_NAME}"
   echo "COOKIE_SECURE=${COOKIE_SECURE}"
+  echo "UPLOAD_DIR=${DATA_DIR}/uploads"
+  echo "SECRET_FILE=${DATA_DIR}/secret.key"
   echo "RUST_LOG=info"
   if [[ -n "${ADMIN_PW:-}" ]]; then
     echo "ADMIN_PASSWORD=${ADMIN_PW}"   # 仅首次写入，用于初始化；见下方清理逻辑
@@ -351,6 +354,24 @@ fi
 } > "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 chown root:root "$ENV_FILE"
+
+# 密文上传目录（blog 可写）与证书就位目录（仅 root 写，blog 只需 exists 检查）
+mkdir -p "${DATA_DIR}/uploads" "${DATA_DIR}/certs" /var/www/certbot
+chown "$APP_USER:$APP_USER" "${DATA_DIR}/uploads"
+chown root:root "${DATA_DIR}/certs"
+chmod 755 "${DATA_DIR}" "${DATA_DIR}/certs"
+chmod 755 /var/www/certbot
+
+# 「应用域名更改」特权助手 + sudoers 白名单（幂等安装）
+install -m 0755 -o root -g root "${INSTALL_DIR}/deploy/blog-domain-apply" /usr/local/bin/blog-domain-apply
+cat > /etc/sudoers.d/blog-domain-apply.tmp <<SUDOEOF
+# 博客：仅放行「带固定参数的特权域名应用助手」；NOPASSWD 非交互
+${APP_USER} ALL=(root) NOPASSWD: /usr/local/bin/blog-domain-apply ${DATA_DIR}/domain-request.json
+SUDOEOF
+install -m 0440 -o root -g root /etc/sudoers.d/blog-domain-apply.tmp /etc/sudoers.d/blog-domain-apply
+rm -f /etc/sudoers.d/blog-domain-apply.tmp
+visudo -cf /etc/sudoers.d/blog-domain-apply >/dev/null || die "sudoers 校验失败：/etc/sudoers.d/blog-domain-apply（未应用，请检查语法）"
+ok "已安装域名应用助手 /usr/local/bin/blog-domain-apply（sudoers 白名单已生效）"
 
 # =============================================================================
 # 第 7 步：systemd 单元
@@ -416,7 +437,7 @@ server {
     listen 80;
     ${2:-}
     server_name ${1:-_};
-    client_max_body_size 4m;
+    client_max_body_size 16m;
 
     # 静态资源长缓存（带 hash 的文件由 no-cache 兜底 HTML）
     location ~* \\.(?:css|js|svg|woff2?|png|jpg|jpeg|webp|ico)$ {
@@ -481,7 +502,7 @@ server {
     listen 80;
     listen [::]:80;
     server_name ${DOMAIN};
-    client_max_body_size 4m;
+    client_max_body_size 16m;
     location / {
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host \$host;
@@ -496,7 +517,7 @@ server {
     server_name ${DOMAIN};
     ssl_certificate     /etc/ssl/blog/origin.pem;
     ssl_certificate_key /etc/ssl/blog/origin.key;
-    client_max_body_size 4m;
+    client_max_body_size 16m;
     location / {
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host \$host;

@@ -1037,6 +1037,7 @@ function demoNginxPreview(s) {
     `server {`,
     `    listen ${port}${tls ? ' ssl' : ''};`,
     `    server_name ${host || 'blog.example.com'};`,
+    `    client_max_body_size 16m;`,
     tls ? `    ssl_certificate     /var/lib/blog/certs/…pem;\n    ssl_certificate_key /var/lib/blog/certs/….key;` : '',
     `    location / { proxy_pass http://127.0.0.1:8080; }`,
     `}`,

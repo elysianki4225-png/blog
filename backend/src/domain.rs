@@ -414,6 +414,8 @@ fn render_endpoint(
             out.push(format!("    listen [::]:{port};"));
             out.push(format!("    server_name {host};"));
         }
+        // 媒体上传上限（图片 ≤8MB + multipart 开销）——覆盖 install.sh 默认值
+        out.push("    client_max_body_size 16m;".to_string());
         if cloudflare {
             for range in CF_V4 {
                 out.push(format!("    set_real_ip_from {range};"));
