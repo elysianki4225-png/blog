@@ -95,7 +95,7 @@ STATIC_DIR=../docs DATABASE_URL=sqlite:/tmp/nebula-dev.db cargo run
 
 `main` 分支的 `/docs` 目录可直接由 **GitHub Pages** 托管，用于肉眼验收界面：
 
-开启方式：仓库 **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `/docs`**。
+开启方式：仓库 **Settings → Pages → Build and deployment**。本仓库 Pages 源为 `main` /（根目录），根路径 `/index.html` 会自动跳转到 `/docs/`；也可以把源改为 `main` / `/docs`（两种配置均可用）。
 
  Pages 上是**纯静态**环境，没有后端，因此两个界面都会自动进入**预览模式**：
 
