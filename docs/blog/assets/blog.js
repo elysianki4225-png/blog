@@ -106,33 +106,40 @@ async function fetchTags() {
 }
 
 /* ================= 文章卡片 ================= */
-function glyphOf(title) {
-  const m = String(title).trim().match(/[\p{L}\p{N}\p{Emoji}]/u);
-  return m ? m[0].toUpperCase() : '文';
-}
 function cardHtml(post) {
   const href = `./post.html?slug=${encodeURIComponent(post.slug)}`;
   const tags = post.tags.slice(0, 3)
     .map((t) => `<span class="chip">${escapeHtml(t)}</span>`).join('');
   return `
-    <a class="post-card card card-hover reveal" href="${href}" aria-label="阅读文章：${escapeHtml(post.title)}">
-      <div class="post-card-cover"><span class="glyph">${escapeHtml(glyphOf(post.title))}</span></div>
-      <div class="post-card-body">
-        <div class="post-card-tags">${tags}</div>
-        <h3>${escapeHtml(post.title)}</h3>
-        <p class="excerpt">${escapeHtml(post.excerpt || '（无摘要）')}</p>
-        <div class="post-card-foot">
-          <span>${escapeHtml(formatDate(post.published_at || post.created_at))}</span>
-          <span>·</span>
-          <span>${escapeHtml(readingTime(post.excerpt || post.title))} 阅读</span>
-          <span>·</span>
-          <span>${post.view_count ?? 0} 次浏览</span>
-        </div>
+    <a class="post-card glow-card reveal" href="${href}" aria-label="阅读文章：${escapeHtml(post.title)}">
+      <div class="tags">${tags}</div>
+      <h3>${escapeHtml(post.title)}</h3>
+      <p class="excerpt">${escapeHtml(post.excerpt || '（无摘要）')}</p>
+      <div class="meta">
+        <span>${escapeHtml(formatDate(post.published_at || post.created_at))}</span>
+        <span class="dot-sep" aria-hidden="true"></span>
+        <span>${escapeHtml(readingTime(post.excerpt || post.title))} 阅读</span>
+        <span class="dot-sep" aria-hidden="true"></span>
+        <span>${post.view_count ?? 0} 次浏览</span>
       </div>
     </a>`;
 }
 function skeletonCards(n = 6) {
   return Array.from({ length: n }, () => '<div class="skeleton skeleton-card"></div>').join('');
+}
+
+
+/* 鼠标跟随的 glow（卡片 ::after 定位） */
+function bindGlowCards(root = document) {
+  root.querySelectorAll('.glow-card').forEach((card) => {
+    if (card.dataset.glowBound) return;
+    card.dataset.glowBound = '1';
+    card.addEventListener('pointermove', (e) => {
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+      card.style.setProperty('--my', `${e.clientY - rect.top}px`);
+    });
+  });
 }
 
 /* ================= 首页 ================= */
@@ -179,8 +186,13 @@ if (page === 'home') {
         grid.innerHTML = '';
       }
       grid.insertAdjacentHTML('beforeend', data.posts.map(cardHtml).join(''));
+      bindGlowCards(grid);
       state.loaded += data.posts.length;
       counter.textContent = String(data.total);
+      const navPC = document.getElementById('navPostCount');
+      if (navPC) navPC.textContent = String(data.total);
+      const statP = document.getElementById('statPosts');
+      if (statP) statP.textContent = String(data.total);
       listMeta.textContent = state.q || state.tag
         ? `过滤：${state.q ? `关键词「${state.q}」` : ''}${state.q && state.tag ? ' + ' : ''}${state.tag ? `标签「${state.tag}」` : ''}`
         : `共 ${data.total} 篇文章`;
@@ -205,6 +217,10 @@ if (page === 'home') {
       tagCloud.innerHTML = tags.map((t) =>
         chip(t.name, t.count, t.name, state.tag === t.name)).join('');
     }
+    const navTC = document.getElementById('navTagCount');
+    if (navTC) navTC.textContent = String(tags.length);
+    const statT = document.getElementById('statTags');
+    if (statT) statT.textContent = String(tags.length);
   }
 
   async function refreshTagChips() {
@@ -296,7 +312,6 @@ if (page === 'post') {
 
   function renderPost(post) {
     initSite(post.title, HEALTH?.site_name);
-    document.getElementById('postCoverGlyph').textContent = glyphOf(post.title);
     document.getElementById('postTitle').textContent = post.title;
     document.getElementById('postDate').textContent = formatDate(post.published_at || post.created_at);
     document.getElementById('postReadTime').textContent = `${readingTime(post.content_md || '')} 阅读`;
@@ -310,7 +325,7 @@ if (page === 'post') {
     buildToc(content);
 
     article.hidden = false;
-    article.classList.add('fade-in');
+    article.classList.add('view-enter');
     updateProgress();
     renderPostNav(slug);
   }
@@ -368,8 +383,8 @@ if (page === 'post') {
       const older = posts[idx + 1];
       const nav = document.getElementById('postNav');
       nav.innerHTML = `
-        ${older ? `<a class="post-nav-card card card-hover" href="./post.html?slug=${encodeURIComponent(older.slug)}"><small>← 上一篇</small><strong>${escapeHtml(older.title)}</strong></a>` : '<span></span>'}
-        ${newer ? `<a class="post-nav-card card card-hover next" href="./post.html?slug=${encodeURIComponent(newer.slug)}"><small>下一篇 →</small><strong>${escapeHtml(newer.title)}</strong></a>` : '<span></span>'}`;
+        ${older ? `<a class="post-nav-card" href="./post.html?slug=${encodeURIComponent(older.slug)}"><small>← 上一篇</small><strong>${escapeHtml(older.title)}</strong></a>` : '<span></span>'}
+        ${newer ? `<a class="post-nav-card next" href="./post.html?slug=${encodeURIComponent(newer.slug)}"><small>下一篇 →</small><strong>${escapeHtml(newer.title)}</strong></a>` : '<span></span>'}`;
     } catch { /* 静默：导航是锦上添花 */ }
   }
 

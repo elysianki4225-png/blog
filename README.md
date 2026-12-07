@@ -35,7 +35,7 @@ docs/                  # GitHub Pages 根目录，同时被后端 ServeDir 托�
   index.html           #   Pages 落地页（博客 / 管理员面板双入口）
   blog/                #   博客前台（生产站 / 直接提供）
   admin/               #   管理员面板（生产站 /admin）
-  shared/              #   两端共享：M3 设计令牌、site.js、api.js、ui.js、demo-data.js
+  shared/              #   两端共享：M3 设计令牌、prose.css、site.js、api.js、ui.js、demo-data.js
 backend/               # Rust 后端（axum + sqlx/SQLite）
   src/                 #   main → config / db / routes{public,admin,auth} / state / markdown
   migrations/          #   0001_init.sql（自动迁移）

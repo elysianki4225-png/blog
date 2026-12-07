@@ -5,83 +5,137 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>文章</title>
   <meta name="description" content="文章详情" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%236750a4'/%3E%3Ccircle cx='50' cy='50' r='17' fill='%23fff' opacity='.92'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%236750a4'/%3E%3Ccircle cx='50' cy='50' r='16' fill='%23fff' opacity='.94'/%3E%3C/svg%3E" />
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('blog_theme');
+        var d = t || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.dataset.theme = d;
+      } catch (e) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Serif:opsz,wght@8..144,500;8..144,600;8..144,700&family=Roboto+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./assets/blog.css" />
 </head>
 <body data-page="post">
+  <div class="ambient" aria-hidden="true"></div>
   <div class="reading-progress" aria-hidden="true"><div class="reading-progress-bar" id="readingProgressBar"></div></div>
 
-  <header class="appbar glass">
+  <!-- 移动端顶栏 -->
+  <header class="topbar glass-strong">
     <button class="icon-btn" id="backBtn" aria-label="返回列表">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
     </button>
-    <a class="brand" href="./index.html" aria-label="返回首页">
-      <svg class="brand-mark" viewBox="0 0 100 100" width="30" height="30" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#6750a4"/><circle cx="50" cy="50" r="17" fill="#fff" opacity=".92"/></svg>
-      <span class="brand-name brand-name-sm" data-site-name>博客</span>
+    <a class="brand topbar-brand" href="./index.html" aria-label="返回首页">
+      <span class="brand-mark brand-mark-sm" data-brand-letter>博</span>
+      <span class="topbar-title" data-site-name>博客</span>
     </a>
-    <div class="appbar-actions">
-      <a class="icon-btn" href="../admin/" title="管理员面板" aria-label="管理员面板">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      </a>
-      <button class="icon-btn" data-theme-toggle aria-label="切换亮暗主题">
-        <svg data-theme-icon="moon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-        <svg data-theme-icon="sun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>
-      </button>
-    </div>
+    <button class="icon-btn" data-theme-toggle aria-label="切换亮暗主题">
+      <svg data-theme-icon="moon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      <svg data-theme-icon="sun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>
+    </button>
   </header>
 
-  <div class="demo-banner" id="demoBanner" hidden>
-    <span>📡 预览模式：数据来自内置演示内容</span>
-    <button class="icon-btn icon-btn-sm" id="demoBannerClose" aria-label="关闭提示"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-  </div>
+  <div class="scrim" id="drawerScrim" aria-hidden="true"></div>
 
-  <main class="post-main">
-    <!-- 文章主体 -->
-    <article class="post-article card" id="postArticle" hidden>
-      <div class="post-cover" id="postCover"><span id="postCoverGlyph">文</span></div>
-      <header class="post-header">
-        <div class="post-tags" id="postTags"></div>
-        <h1 id="postTitle">加载中…</h1>
-        <div class="post-meta">
-          <span id="postDate"></span><span aria-hidden="true">·</span>
-          <span id="postReadTime"></span><span aria-hidden="true">·</span>
-          <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg> <span id="postViews">0</span> 次浏览</span>
-        </div>
-      </header>
-      <div class="markdown-body" id="postContent"></div>
-      <footer class="post-footer">
-        <button class="btn btn-tonal" id="shareBtn">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4M12 2v13"/></svg>
-          分享这篇文章
+  <div class="shell">
+    <!-- 侧边栏（与首页一致） -->
+    <aside class="sidebar glass-strong" id="mobileDrawer" aria-label="站点导航">
+      <div class="sidebar-head">
+        <a class="brand" href="./index.html" aria-label="返回首页">
+          <span class="brand-mark" data-brand-letter>博</span>
+          <span class="brand-text">
+            <span class="brand-title" data-site-name>博客</span>
+            <span class="brand-sub" data-site-tagline>Markdown 写作、标签、搜索、RSS</span>
+          </span>
+        </a>
+        <button class="icon-btn nav-close" id="drawerClose" aria-label="关闭菜单">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
-        <a class="btn btn-outlined" href="../rss.xml">RSS 订阅更新</a>
-      </footer>
-    </article>
+      </div>
+      <nav class="nav" aria-label="主导航">
+        <p class="nav-label">浏览</p>
+        <a class="nav-item" href="./index.html">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+          首页
+        </a>
+        <a class="nav-item" href="./index.html#tagCloud">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 12 4.8A2 2 0 0 0 10.6 4H6a2 2 0 0 0-2 2v4.6c0 .5.2 1 .6 1.4l8.6 8.6a2 2 0 0 0 2.8 0l4.6-4.6a2 2 0 0 0 0-2.6z"/><circle cx="9" cy="9" r="1.4" fill="currentColor" stroke="none"/></svg>
+          标签
+        </a>
+        <a class="nav-item" href="../rss.xml">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5" fill="currentColor" stroke="none"/></svg>
+          RSS 订阅
+        </a>
+      </nav>
+      <div class="side-footer">
+        <div class="side-actions">
+          <button class="icon-btn" data-theme-toggle aria-label="切换亮暗主题">
+            <svg data-theme-icon="moon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+            <svg data-theme-icon="sun" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>
+          </button>
+          <a class="icon-btn" href="../admin/" title="管理后台" aria-label="管理后台">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </a>
+          <a class="icon-btn" href="https://github.com/elysianki4225-png/blog" target="_blank" rel="noopener noreferrer" title="源码" aria-label="GitHub 源码">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.73.5.75 5.48.75 11.75c0 4.96 3.22 9.16 7.69 10.64.56.1.77-.24.77-.54 0-.27-.01-.99-.02-1.94-3.13.68-3.79-1.5-3.79-1.5-.51-1.3-1.25-1.64-1.25-1.64-1.02-.7.08-.69.08-.69 1.13.08 1.73 1.16 1.73 1.16 1 .1 1.6-.74 1.95-1.13.1-.7.39-1.16.71-1.42-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.24 1.16-3.03-.12-.28-.5-1.42.11-2.96 0 0 .95-.3 3.11 1.16a10.8 10.8 0 0 1 5.7 0c2.16-1.46 3.11-1.16 3.11-1.16.61 1.54.23 2.68.11 2.96.72.79 1.16 1.8 1.16 3.03 0 4.32-2.63 5.27-5.14 5.55.4.34.76 1.02.76 2.06 0 1.49-.01 2.69-.01 3.05 0 .3.2.65.78.54a10.76 10.76 0 0 0 7.68-10.64C23.25 5.48 18.27.5 12 .5z"/></svg>
+          </a>
+        </div>
+        <div>自托管 · <span data-site-name>博客</span></div>
+        <div class="side-foot-dim">Rust · axum · SQLite</div>
+      </div>
+    </aside>
 
-    <!-- 桌面端目录 -->
-    <nav class="toc card" id="tocPanel" aria-label="本文目录" hidden>
-      <p class="toc-title">本文目录</p>
-      <ul id="tocList"></ul>
-    </nav>
+    <!-- 主区域 -->
+    <main class="main" id="main" tabindex="-1">
+      <div class="demo-banner" id="demoBanner" hidden>
+        <span>📡 预览模式：数据来自内置演示内容</span>
+        <button class="icon-btn icon-btn-sm" id="demoBannerClose" aria-label="关闭提示"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
 
-    <!-- 错误 / 加载失败 -->
-    <div class="empty-state card" id="postError" hidden>
-      <div class="empty-glyph">🔍</div>
-      <h3>找不到这篇文章</h3>
-      <p class="muted">它可能被删除了，或者链接有误。</p>
-      <a class="btn btn-filled" href="./index.html">返回文章列表</a>
-    </div>
+      <article class="article glass-strong" id="postArticle" hidden>
+        <header class="article-head">
+          <div class="post-tags" id="postTags"></div>
+          <h1 id="postTitle">加载中…</h1>
+          <div class="article-meta">
+            <span id="postDate"></span>
+            <span class="dot-sep" aria-hidden="true"></span>
+            <span id="postReadTime"></span>
+            <span class="dot-sep" aria-hidden="true"></span>
+            <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg> <span id="postViews">0</span> 次浏览</span>
+          </div>
+        </header>
+        <div class="prose markdown-body" id="postContent"></div>
+        <footer class="post-footer">
+          <button class="btn btn-tonal" id="shareBtn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4M12 2v13"/></svg>
+            分享这篇文章
+          </button>
+          <a class="btn btn-outlined" href="../rss.xml">RSS 订阅更新</a>
+        </footer>
+      </article>
 
-    <!-- 上一篇 / 下一篇 -->
-    <nav class="post-nav container" id="postNav" aria-label="更多文章"></nav>
-  </main>
+      <!-- 桌面端目录 -->
+      <nav class="toc card" id="tocPanel" aria-label="本文目录" hidden>
+        <p class="toc-title">本文目录</p>
+        <ul id="tocList"></ul>
+      </nav>
 
-  <footer class="site-footer">
-    <p>© <span id="footerYear"></span> <span data-site-name>博客</span> · <a href="./index.html">返回首页</a> · <a href="https://github.com/elysianki4225-png/blog" target="_blank" rel="noopener noreferrer">源码</a></p>
-  </footer>
+      <!-- 错误 / 加载失败 -->
+      <div class="empty-state card" id="postError" hidden>
+        <div class="empty-glyph">🔍</div>
+        <h3>找不到这篇文章</h3>
+        <p class="muted">它可能被删除了，或者链接有误。</p>
+        <a class="btn btn-filled" href="./index.html">返回文章列表</a>
+      </div>
+
+      <!-- 上一篇 / 下一篇 -->
+      <nav class="post-nav" id="postNav" aria-label="更多文章"></nav>
+    </main>
+  </div>
 
   <button class="fab" id="backTopFab" aria-label="返回顶部" hidden>
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>

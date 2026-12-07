@@ -32,6 +32,13 @@ export function initSite(pageTitle, siteName) {
   document.querySelectorAll('[data-site-name]').forEach((el) => {
     el.textContent = name;
   });
+  document.querySelectorAll('[data-site-tagline]').forEach((el) => {
+    el.textContent = SITE.tagline;
+  });
+  const letter = (name.trim()[0] || 'B').toUpperCase();
+  document.querySelectorAll('[data-brand-letter]').forEach((el) => {
+    el.textContent = letter;
+  });
   document.title = pageTitle ? `${pageTitle} · ${name}` : name;
   return name;
 }

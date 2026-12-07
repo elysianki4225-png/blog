@@ -1,7 +1,8 @@
 /* ============================================================
    自托管博客 · Material You (M3) 设计基座
    设计令牌 + 通用原语，博客前台与管理员面板共用。
-   界面以 M3 实色表面为主；毛玻璃仅用于吸顶应用栏这一处。
+   博客前台：ambient 渐变氛围 + 毛玻璃侧边栏（lightblog 风格）；
+   管理后台：M3 实色控制台（nui 风格）。
    ============================================================ */
 
 /* ---------- 1. M3 颜色令牌（亮色） ---------- */
@@ -32,14 +33,17 @@
   --md-outline: #79747e;
   --md-outline-variant: #cac4d0;
 
-  /* 毛玻璃（仅应用栏使用） */
+  /* 毛玻璃 */
   --glass-bg: rgba(254, 247, 255, 0.72);
-  --glass-border: var(--md-outline-variant);
-  --glass-blur: blur(14px) saturate(1.2);
+  --glass-bg-strong: rgba(254, 247, 255, 0.66);
+  --glass-border: rgba(255, 255, 255, 0.55);
+  --glass-blur: blur(20px) saturate(1.6);
 
   /* M3 高度令牌 */
-  --md-elevation-1: 0 1px 2px rgba(0, 0, 0, .10), 0 1px 3px 1px rgba(0, 0, 0, .06);
-  --md-elevation-2: 0 1px 2px rgba(0, 0, 0, .12), 0 2px 6px 2px rgba(0, 0, 0, .08);
+  --md-elevation-1: 0 1px 2px rgb(var(--shadow-tint) / .16), 0 1px 3px 1px rgb(var(--shadow-tint) / .09);
+  --md-elevation-2: 0 1px 2px rgb(var(--shadow-tint) / .18), 0 2px 6px 2px rgb(var(--shadow-tint) / .10);
+  --md-elevation-3: 0 4px 8px 3px rgb(var(--shadow-tint) / .12), 0 1px 3px rgb(var(--shadow-tint) / .20);
+  --md-elevation-4: 0 12px 32px rgb(var(--shadow-tint) / .18), 0 3px 8px rgb(var(--shadow-tint) / .14);
 
   /* M3 Snackbar（inverse surface） */
   --md-inverse-surface: #322f35;
@@ -62,6 +66,7 @@
   --motion-fast: 150ms;
   --motion-medium: 280ms;
   --motion-slow: 450ms;
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 
   --font-body: "Roboto", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-display: "Roboto Serif", "Noto Serif SC", "Songti SC", Georgia, serif;
@@ -99,15 +104,24 @@
   --md-outline-variant: #49454f;
 
   --glass-bg: rgba(20, 18, 24, 0.72);
-  --glass-border: var(--md-outline-variant);
+  --glass-bg-strong: rgba(38, 35, 45, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-blur: blur(20px) saturate(1.6);
 
-  --md-elevation-1: 0 1px 2px rgba(0, 0, 0, .45), 0 1px 3px 1px rgba(0, 0, 0, .3);
-  --md-elevation-2: 0 1px 2px rgba(0, 0, 0, .5), 0 2px 6px 2px rgba(0, 0, 0, .35);
+  --md-elevation-1: 0 1px 2px rgb(var(--shadow-tint) / .45), 0 1px 3px 1px rgb(var(--shadow-tint) / .3);
+  --md-elevation-2: 0 1px 2px rgb(var(--shadow-tint) / .5), 0 2px 6px 2px rgb(var(--shadow-tint) / .35);
+  --md-elevation-3: 0 4px 10px 3px rgb(var(--shadow-tint) / .4), 0 1px 4px rgb(var(--shadow-tint) / .5);
+  --md-elevation-4: 0 12px 32px rgb(var(--shadow-tint) / .45), 0 3px 8px rgb(var(--shadow-tint) / .4);
 
   --md-inverse-surface: #e6e0e9;
   --md-inverse-on-surface: #322f35;
 
   --page-bg: var(--md-surface);
+  --shadow-tint: 0 0 0;
+
+  --ambient: radial-gradient(1200px 800px at 12% -8%, color-mix(in srgb, var(--md-primary) 26%, transparent), transparent 62%),
+             radial-gradient(900px 700px at 102% 8%, color-mix(in srgb, var(--md-tertiary) 22%, transparent), transparent 60%),
+             radial-gradient(900px 900px at 60% 108%, color-mix(in srgb, var(--md-secondary) 18%, transparent), transparent 62%);
 
   color-scheme: dark;
 }
@@ -160,6 +174,57 @@ body {
   transform: translateY(-2px);
   box-shadow: var(--md-elevation-2);
 }
+
+/* 强毛玻璃（侧边栏 / Hero 卡） */
+.glass-strong {
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--md-elevation-2);
+}
+
+/* 氛围背景层（博客前台）：多层径向渐变，固定在视口 */
+.ambient {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--ambient);
+}
+
+/* 渐变品牌标（字母取自站点名首字） */
+.brand-mark {
+  display: inline-grid; place-items: center;
+  width: 44px; height: 44px; flex: none;
+  border-radius: 14px;
+  background: linear-gradient(140deg, var(--md-primary), var(--md-tertiary));
+  color: #fff; font-weight: 800; font-size: 19px; letter-spacing: -0.03em;
+  box-shadow: var(--md-elevation-2);
+  transition: transform var(--motion-slow) var(--ease-spring);
+  user-select: none;
+}
+.brand:hover .brand-mark { transform: rotate(-6deg) scale(1.05); }
+
+/* 状态层（hover 0.08 / press 0.12 的 currentColor 叠加） */
+.stateful { position: relative; overflow: hidden; }
+.stateful::before {
+  content: ''; position: absolute; inset: 0; background: currentColor; opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-emphasized); pointer-events: none; border-radius: inherit;
+}
+.stateful:hover::before { opacity: 0.08; }
+.stateful:active::before { opacity: 0.12; }
+
+/* 鼠标跟随光斑的卡片 */
+.glow-card { position: relative; isolation: isolate; overflow: hidden; }
+.glow-card::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%),
+    color-mix(in srgb, var(--md-primary) 16%, transparent), transparent 60%);
+  transition: opacity var(--motion-medium) var(--ease-emphasized);
+}
+.glow-card:hover::after { opacity: 1; }
+
+/* 视图进场动画 */
+@keyframes view-in { from { opacity: 0; transform: translateY(14px); } }
+.view-enter { animation: view-in 520ms var(--ease-emphasized-decel) both; }
 
 /* ---------- 5. 按钮（M3） ---------- */
 .btn {
@@ -402,4 +467,14 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ============ 预览模式提示条（博客 / 后台共用） ============ */
+.demo-banner {
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  margin: 0 auto; padding: 6px 8px 6px 16px; border-radius: var(--shape-full);
+  background: var(--md-tertiary-container); color: var(--md-on-tertiary-container);
+  font-size: 12.5px; font-weight: 600;
+  animation: view-in var(--motion-medium) var(--ease-emphasized);
+  width: max-content; max-width: 100%;
 }

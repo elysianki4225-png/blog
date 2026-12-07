@@ -7,4 +7,5 @@
  */
 export const SITE = {
   name: '我的博客',
+  tagline: 'Markdown 写作、标签、搜索、RSS',
 };

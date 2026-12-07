@@ -1,0 +1,79 @@
+/* ============================================================
+   共享 Markdown 正文排版（博客文章页 / 后台编辑器预览共用）
+   ============================================================ */
+
+.prose,
+.markdown-body {
+  font-size: 15px; line-height: 1.85; color: var(--md-on-surface);
+  overflow-wrap: break-word;
+}
+
+.prose > *:first-child,
+.markdown-body > *:first-child { margin-top: 0; }
+
+.prose h1, .prose h2, .prose h3, .prose h4,
+.markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4 {
+  font-family: var(--font-display); line-height: 1.35; letter-spacing: -0.02em;
+  font-weight: 600; margin: 1.6em 0 0.6em; scroll-margin-top: 84px;
+}
+.markdown-body h1 { font-size: 1.6em; }
+.prose h2, .markdown-body h2 { font-size: 1.38em; padding-bottom: 6px; border-bottom: 1px solid var(--md-outline-variant); }
+.prose h3, .markdown-body h3 { font-size: 1.14em; }
+.prose h4, .markdown-body h4 { font-size: 1em; }
+
+.prose p, .markdown-body p { margin: 0.9em 0; }
+
+.prose a, .markdown-body a {
+  color: var(--md-primary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--md-primary) 40%, transparent);
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--motion-fast) var(--ease-emphasized);
+}
+.prose a:hover, .markdown-body a:hover { text-decoration-color: var(--md-primary); }
+
+.prose ul, .prose ol, .markdown-body ul, .markdown-body ol { padding-left: 1.4em; margin: 0.8em 0; }
+.prose li, .markdown-body li { margin: 0.25em 0; }
+.prose li::marker, .markdown-body li::marker { color: var(--md-primary); }
+
+.prose blockquote, .markdown-body blockquote {
+  margin: 1.2em 0; padding: 12px 18px;
+  border-radius: 0 var(--shape-m) var(--shape-m) 0;
+  border-left: 3px solid var(--md-primary);
+  background: color-mix(in srgb, var(--md-primary-container) 60%, transparent);
+  color: var(--md-on-surface-variant);
+}
+.prose blockquote p, .markdown-body blockquote p { margin: 0.3em 0; }
+
+.prose code, .markdown-body code {
+  padding: 0.15em 0.42em; border-radius: 6px;
+  background: color-mix(in srgb, var(--md-on-surface) 9%, transparent);
+  font-family: var(--font-mono); font-size: 0.88em;
+}
+.prose pre, .markdown-body pre {
+  margin: 1.2em 0; padding: 16px 18px; border-radius: var(--shape-m);
+  background: #201c29; color: #eae5f3;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow-x: auto; font-size: 13px; line-height: 1.7;
+  position: relative;
+}
+.prose pre code, .markdown-body pre code {
+  padding: 0; background: transparent; font-size: inherit; color: inherit;
+}
+.prose img, .markdown-body img {
+  max-width: 100%; height: auto; border-radius: var(--shape-m);
+  box-shadow: var(--md-elevation-1);
+}
+.prose table, .markdown-body table {
+  width: 100%; border-collapse: collapse; margin: 1.2em 0; font-size: 0.92em;
+  display: block; overflow-x: auto;
+}
+.prose th, .prose td, .markdown-body th, .markdown-body td {
+  border: 1px solid var(--md-outline-variant); padding: 0.5em 0.8em;
+}
+.prose th, .markdown-body th { background: var(--md-surface-container-high); }
+.prose tr:nth-child(even) td, .markdown-body tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--md-surface-container) 55%, transparent);
+}
+.prose hr, .markdown-body hr { border: none; border-top: 1px solid var(--md-outline-variant); margin: 2em 0; }
+.prose input[type="checkbox"], .markdown-body input[type="checkbox"] { accent-color: var(--md-primary); margin-right: 0.4em; }
