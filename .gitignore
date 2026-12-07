@@ -1,0 +1,18 @@
+# Rust
+/backend/target/
+**/*.rs.bk
+
+# 运行时数据
+*.db
+*.db-wal
+*.db-shm
+/data/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 编辑器
+.idea/
+.vscode/
+*.swp

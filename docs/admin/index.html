@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>管理后台 · 霓光博客</title>
+  <meta name="description" content="霓光博客管理员面板：仪表盘、Markdown 写作、文章管理。" />
+  <meta name="robots" content="noindex,nofollow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%236750a4'/%3E%3Cpath d='M32 62V40l18 22V40' stroke='%23fff' stroke-width='8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='70' cy='52' r='6' fill='%23eaddff'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Serif:opsz,wght@8..144,600&family=Roboto+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./assets/admin.css" />
+</head>
+<body data-auth="out">
+  <div class="aurora-bg" aria-hidden="true"><div class="aurora-blob-3"></div><div class="aurora-blob-4"></div></div>
+
+  <!-- ══════════ 登录视图 ══════════ -->
+  <main class="login-view" id="loginView">
+    <form class="login-card glass-strong" id="loginForm" autocomplete="on" novalidate>
+      <div class="login-logo">
+        <svg viewBox="0 0 100 100" width="72" height="72" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#6750a4"/><path d="M32 64V38l18 24V38" stroke="#fff" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="71" cy="52" r="6" fill="#eaddff"/></svg>
+      </div>
+      <h1>管理后台</h1>
+      <p class="muted">霓光博客 · Nebula Admin</p>
+
+      <label class="field" for="passwordInput">
+        <span class="field-label">管理员密码</span>
+        <span class="password-wrap">
+          <input class="field-input" id="passwordInput" name="password" type="password" autocomplete="current-password" required minlength="1" placeholder="请输入部署时生成的密码" />
+          <button type="button" class="icon-btn password-toggle" id="togglePasswordBtn" aria-label="显示 / 隐藏密码">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </span>
+      </label>
+
+      <p class="login-error" id="loginError" role="alert" hidden></p>
+      <button class="btn btn-filled btn-lg login-submit" type="submit" id="loginSubmitBtn">
+        <span class="btn-label">登 录</span>
+        <span class="btn-spinner" aria-hidden="true"></span>
+      </button>
+      <p class="login-hint muted">密码由部署脚本生成并保存在服务器 <code>/root/blog-credentials.txt</code>。<br />忘记密码？在 VPS 上以 <code>RESET_ADMIN_PASSWORD=新密码</code> 重启服务即可重置。</p>
+      <a class="login-back" href="../">← 返回博客前台</a>
+    </form>
+  </main>
+
+  <!-- ══════════ 应用外壳（登录后） ══════════ -->
+  <div class="admin-shell" id="appView" hidden>
+
+    <!-- 移动端顶栏 -->
+    <header class="appbar glass admin-appbar">
+      <button class="icon-btn" id="adminMenuToggle" aria-label="打开导航菜单" aria-expanded="false" aria-controls="adminDrawer">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <strong class="admin-appbar-title">霓光 · 管理后台</strong>
+      <button class="icon-btn" data-theme-toggle aria-label="切换亮暗主题">
+        <svg data-theme-icon="moon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg data-theme-icon="sun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>
+      </button>
+    </header>
+
+    <!-- 移动端抽屉 -->
+    <div class="scrim" id="adminDrawerScrim" aria-hidden="true"></div>
+    <nav class="drawer glass-strong" id="adminDrawer" aria-label="后台导航">
+      <div class="drawer-title">
+        <svg viewBox="0 0 100 100" width="40" height="40" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#6750a4"/><path d="M32 64V38l18 24V38" stroke="#fff" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="71" cy="52" r="6" fill="#eaddff"/></svg>
+        <div><strong>霓光 · 后台</strong><br /><span class="muted small">Nebula Admin</span></div>
+      </div>
+      <button class="drawer-link nav-btn active" data-section="dashboard"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h8V3H3zM13 21h8V11h-8zM13 3v6h8V3zM3 21h8v-6H3z"/></svg>仪表盘</button>
+      <button class="drawer-link nav-btn" data-section="posts"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg>文章管理</button>
+      <button class="drawer-link nav-btn" data-section="editor"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L10 16l-4 1 1-4z"/></svg>写文章</button>
+      <button class="drawer-link nav-btn" data-section="settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>设置</button>
+      <div class="drawer-spacer"></div>
+      <a class="drawer-link" href="../"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14L21 3"/></svg>查看博客前台</a>
+      <button class="drawer-link danger-link" id="logoutBtnMobile"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>退出登录</button>
+    </nav>
+
+    <!-- 桌面端 M3 导航轨（Navigation Rail） -->
+    <nav class="nav-rail" aria-label="后台导航">
+      <div class="rail-logo" title="霓光博客管理后台">
+        <svg viewBox="0 0 100 100" width="44" height="44" aria-hidden="true"><rect width="100" height="100" rx="26" fill="#6750a4"/><path d="M32 64V38l18 24V38" stroke="#fff" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="71" cy="52" r="6" fill="#eaddff"/></svg>
+      </div>
+      <button class="rail-btn nav-btn active" data-section="dashboard"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h8V3H3zM13 21h8V11h-8zM13 3v6h8V3zM3 21h8v-6H3z"/></svg><span>仪表盘</span></button>
+      <button class="rail-btn nav-btn" data-section="posts"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg><span>文章</span></button>
+      <button class="rail-btn nav-btn" data-section="editor"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L10 16l-4 1 1-4z"/></svg><span>写文章</span></button>
+      <button class="rail-btn nav-btn" data-section="settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>设置</span></button>
+      <div class="rail-spacer"></div>
+      <a class="rail-btn" href="../" title="查看博客前台"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14L21 3"/></svg><span>前台</span></a>
+      <button class="rail-btn" data-theme-toggle aria-label="切换亮暗主题"><svg data-theme-icon="moon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg data-theme-icon="sun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg><span>主题</span></button>
+      <button class="rail-btn rail-danger" id="logoutBtnRail" title="退出登录"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg><span>退出</span></button>
+    </nav>
+
+    <!-- 预览模式提示 -->
+    <div class="demo-banner admin-demo-banner" id="adminDemoBanner" hidden>
+      <span>📡 预览模式：GitHub Pages 静态演示，任何密码都能登录，数据不会保存</span>
+      <button class="icon-btn icon-btn-sm" id="adminDemoBannerClose" aria-label="关闭提示"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+
+    <!-- 内容区 -->
+    <main class="admin-content">
+
+      <!-- ── 仪表盘 ── -->
+      <section class="admin-section active" id="section-dashboard" aria-label="仪表盘">
+        <div class="section-title-row">
+          <div><h1>仪表盘</h1><p class="muted small" id="dashboardGreeting">运营一览</p></div>
+          <button class="btn btn-filled" data-section-link="editor"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>写新文章</button>
+        </div>
+        <div class="stat-grid">
+          <div class="glass card stat-card"><span class="stat-icon stat-icon-1"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span><div><strong class="stat-number" id="statTotal">–</strong><span class="stat-label">总文章</span></div></div>
+          <div class="glass card stat-card"><span class="stat-icon stat-icon-2"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg></span><div><strong class="stat-number" id="statPublished">–</strong><span class="stat-label">已发布</span></div></div>
+          <div class="glass card stat-card"><span class="stat-icon stat-icon-3"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L10 16l-4 1 1-4z"/></svg></span><div><strong class="stat-number" id="statDrafts">–</strong><span class="stat-label">草稿</span></div></div>
+          <div class="glass card stat-card"><span class="stat-icon stat-icon-4"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><div><strong class="stat-number" id="statViews">–</strong><span class="stat-label">总浏览量</span></div></div>
+        </div>
+
+        <div class="glass card panel">
+          <div class="panel-head"><h2>最近更新</h2><button class="btn btn-text" data-section-link="posts">查看全部 →</button></div>
+          <div class="table-wrap">
+            <table class="table" id="recentTable">
+              <thead><tr><th>标题</th><th>状态</th><th>标签</th><th>浏览</th><th>更新</th></tr></thead>
+              <tbody><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── 文章管理 ── -->
+      <section class="admin-section" id="section-posts" aria-label="文章管理">
+        <div class="section-title-row">
+          <div><h1>文章管理</h1><p class="muted small">共 <span id="postsTotalLabel">0</span> 篇（含草稿）</p></div>
+          <button class="btn btn-filled" data-section-link="editor"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>写文章</button>
+        </div>
+        <div class="posts-toolbar glass card">
+          <input class="field-input" id="postsSearchInput" type="search" placeholder="过滤标题 / slug / 标签…" aria-label="过滤文章" />
+          <div class="posts-filter-chips" id="postsFilterChips">
+            <button class="chip active" data-filter="all" aria-selected="true">全部</button>
+            <button class="chip" data-filter="published" aria-selected="false">已发布</button>
+            <button class="chip" data-filter="draft" aria-selected="false">草稿</button>
+          </div>
+        </div>
+        <div class="glass card panel">
+          <div class="table-wrap">
+            <table class="table" id="postsTable">
+              <thead><tr><th>标题 / slug</th><th>状态</th><th>浏览</th><th>更新</th><th style="width:132px">操作</th></tr></thead>
+              <tbody><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── 编辑器 ── -->
+      <section class="admin-section" id="section-editor" aria-label="写文章">
+        <div class="section-title-row">
+          <div><h1 id="editorHeading">写新文章</h1><p class="muted small">Markdown 实时预览 · 支持表格 / 任务列表 / 代码高亮</p></div>
+          <div class="editor-mode-toggle" role="tablist" aria-label="编辑预览切换">
+            <button class="chip active" id="tabEditBtn" role="tab" aria-selected="true">编辑</button>
+            <button class="chip" id="tabPreviewBtn" role="tab" aria-selected="false">预览</button>
+          </div>
+        </div>
+
+        <form id="editorForm" class="editor-layout">
+          <input type="hidden" id="editorPostId" />
+          <div class="glass card editor-form">
+            <input class="title-input" id="fieldTitle" placeholder="文章标题……" required maxlength="200" aria-label="文章标题" />
+            <div class="editor-meta-row">
+              <label class="field slug-field">
+                <span class="field-label">Slug（留空自动生成）</span>
+                <span class="slug-wrap"><span class="slug-prefix">/</span><input class="field-input" id="fieldSlug" placeholder="my-first-post" pattern="[a-z0-9\-]*" aria-label="文章 slug" /></span>
+              </label>
+              <label class="field">
+                <span class="field-label">标签（逗号分隔）</span>
+                <input class="field-input" id="fieldTags" placeholder="部署, Cloudflare, Rust" aria-label="标签" />
+              </label>
+            </div>
+            <label class="field">
+              <span class="field-label">摘要（列表卡片与 SEO 描述）</span>
+              <input class="field-input" id="fieldExcerpt" maxlength="200" placeholder="一句话概括这篇文章" aria-label="摘要" />
+            </label>
+            <div class="editor-panes">
+              <div class="pane pane-edit" id="paneEdit">
+                <textarea class="field-textarea content-editor" id="fieldContent" placeholder="# 开始写作……\n\n支持 **Markdown**：标题 / 表格 / 代码块 / 任务列表 / 脚注" aria-label="正文（Markdown）" spellcheck="false"></textarea>
+              </div>
+              <div class="pane pane-preview" id="panePreview" aria-live="polite">
+                <div class="preview-placeholder muted" id="previewPlaceholder">预览会实时出现在这里 →</div>
+                <div class="markdown-body preview-body" id="previewBody" hidden></div>
+              </div>
+            </div>
+            <div class="editor-actions">
+              <label class="switch">
+                <input type="checkbox" id="fieldPublished" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+                <span class="switch-label">发布（取消勾选则保存为草稿）</span>
+              </label>
+              <div class="editor-action-btns">
+                <button type="button" class="btn btn-danger" id="deletePostBtn" hidden>删除</button>
+                <button type="button" class="btn btn-tonal" id="saveDraftBtn">保存草稿</button>
+                <button type="submit" class="btn btn-filled btn-lg" id="publishBtn">发布文章</button>
+              </div>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- ── 设置 ── -->
+      <section class="admin-section" id="section-settings" aria-label="设置">
+        <div class="section-title-row">
+          <div><h1>设置</h1><p class="muted small">账号与站点信息</p></div>
+        </div>
+        <div class="settings-grid">
+          <form class="glass card panel settings-card" id="passwordForm">
+            <div class="panel-head"><h2>修改密码</h2></div>
+            <label class="field"><span class="field-label">当前密码</span><input class="field-input" name="current" type="password" autocomplete="current-password" required /></label>
+            <label class="field"><span class="field-label">新密码（至少 8 位）</span><input class="field-input" name="next" type="password" autocomplete="new-password" required minlength="8" /></label>
+            <label class="field"><span class="field-label">确认新密码</span><input class="field-input" name="confirm" type="password" autocomplete="new-password" required minlength="8" /></label>
+            <button class="btn btn-filled" type="submit">更新密码</button>
+          </form>
+
+          <div class="glass card panel settings-card">
+            <div class="panel-head"><h2>站点信息</h2></div>
+            <ul class="about-list">
+              <li><span>站点名称</span>霓光博客 · Nebula Blog</li>
+              <li><span>后端</span>Rust · axum 0.8 · tokio</li>
+              <li><span>数据库</span>SQLite（WAL 模式，单文件）</li>
+              <li><span>前端</span>原生 HTML/CSS/JS + Material You</li>
+              <li><span>版本</span>v0.1.0</li>
+            </ul>
+            <div class="panel-head" style="margin-top:18px"><h2>会话</h2></div>
+            <p class="muted small" style="margin:0 0 12px">退出后需重新输入密码。修改密码会吊销其它设备的会话。</p>
+            <button class="btn btn-outlined" id="logoutBtnSettings">退出登录</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./assets/admin.js"></script>
+</body>
+</html>

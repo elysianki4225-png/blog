@@ -1,0 +1,495 @@
+#!/usr/bin/env bash
+# =============================================================================
+# 霓光博客 · 一键部署脚本（Ubuntu / Debian）
+#
+# 用法（推荐）：
+#   curl -fsSL https://raw.githubusercontent.com/elysianki4225-png/blog/main/deploy/install.sh | sudo bash
+#
+# 常用参数：
+#   --domain example.com       指定域名（默认交互式询问）
+#   --cf yes|no                域名是否套了 Cloudflare 橙色云（默认交互式询问）
+#   --nip yes|no               无域名时是否使用 随机前缀.IP.nip.io（默认交互式询问）
+#   --reset-password PW        部署后把管理员密码重置为 PW（≥8 位）
+#   --admin-password PW        首次部署使用指定管理员密码（≥8 位，默认随机生成）
+#   --uninstall [--purge]      卸载（--purge 连同数据一起删除）
+#   -y, --yes                  全部使用默认值，不交互（首次部署用 nip.io，CF=no）
+#   -h, --help                 显示帮助
+#
+# 过程：依赖安装 → Rust 工具链 → 拉取源码 → 编译后端 → systemd 守护
+#      → Nginx 反代 → HTTPS（certbot 自动签发 / CF 自签 / 裸 IP 纯 HTTP）
+# =============================================================================
+
+set -euo pipefail
+
+# ---------- 常量 ----------
+REPO="elysianki4225-png/blog"
+REPO_URL="https://github.com/${REPO}.git"
+INSTALL_DIR="/opt/blog"
+DATA_DIR="/var/lib/blog"
+CONF_DIR="/etc/blog"
+ENV_FILE="${CONF_DIR}/blog.env"
+APP_USER="blog"
+BIN_PATH="/usr/local/bin/blog-backend"
+SERVICE_NAME="blog"
+NGINX_SITE="/etc/nginx/sites-available/blog"
+NGINX_LINK="/etc/nginx/sites-enabled/blog"
+CRED_FILE="/root/blog-credentials.txt"
+TS="$(date +%Y%m%d%H%M%S)"
+
+# ---------- 默认值（可被参数/环境变量覆盖） ----------
+OPT_DOMAIN="${BLOG_DOMAIN:-}"
+OPT_CF="${BLOG_CF:-ask}"          # ask|yes|no
+OPT_NIP="${BLOG_NIP:-ask}"        # ask|yes|no
+OPT_ADMIN_PASSWORD="${BLOG_ADMIN_PASSWORD:-}"
+OPT_RESET_PASSWORD="${BLOG_RESET_PASSWORD:-}"
+ASSUME_YES=0
+UNINSTALL=0
+PURGE=0
+
+# ---------- 终端颜色 ----------
+if [[ -t 1 ]]; then
+  C_RESET=$'\033[0m'; C_BOLD=$'\033[1m'; C_DIM=$'\033[2m'
+  C_RED=$'\033[31m'; C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'; C_CYAN=$'\033[36m'
+else
+  C_RESET=""; C_BOLD=""; C_DIM=""; C_RED=""; C_GREEN=""; C_YELLOW=""; C_CYAN=""
+fi
+log()  { printf '%s[%s]%s %s\n' "$C_CYAN" "$(date +%H:%M:%S)" "$C_RESET" "$*"; }
+ok()   { printf '%s  ✔ %s%s\n' "$C_GREEN" "$*" "$C_RESET"; }
+warn() { printf '%s  ⚠ %s%s\n' "$C_YELLOW" "$*" "$C_RESET"; }
+err()  { printf '%s  ✖ %s%s\n' "$C_RED" "$*" "$C_RESET" >&2; }
+die()  { err "$*"; exit 1; }
+
+trap 'err "脚本在第 ${LINENO} 行失败，详见上方输出。"' ERR
+
+banner() {
+  cat <<'EOF'
+
+  _   __      __    __       __
+ | \ | \ ___ |  \  /  | __ _| |__  _   _  __ _
+ |  \| |/ _ \| |\/| |/ _` | '_ \| | | |/ _` |
+ | |\  |  __/| |  | | (_| | |_) | |_| | (_| |
+ |_| \_|\___||_|  |_|\__,_|_.__/ \__,_|\__, |
+                                        |___/
+   霓光博客 · 一键部署（Ubuntu / Debian）
+
+EOF
+}
+
+usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
+
+# ---------- 参数解析 ----------
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --domain)         OPT_DOMAIN="${2:?--domain 需要一个值}"; shift 2 ;;
+    --cf)             OPT_CF="${2:?--cf 需要 yes|no}"; shift 2 ;;
+    --nip)            OPT_NIP="${2:?--nip 需要 yes|no}"; shift 2 ;;
+    --reset-password) OPT_RESET_PASSWORD="${2:?--reset-password 需要一个值}"; shift 2 ;;
+    --admin-password) OPT_ADMIN_PASSWORD="${2:?--admin-password 需要一个值}"; shift 2 ;;
+    --uninstall)      UNINSTALL=1; shift ;;
+    --purge)          PURGE=1; shift ;;
+    -y|--yes)         ASSUME_YES=1; shift ;;
+    -h|--help)        usage ;;
+    *) die "未知参数: $1（--help 查看用法）" ;;
+  esac
+done
+
+# ---------- 预检 ----------
+[[ $EUID -eq 0 ]] || die "请用 root 运行（或 sudo bash）。"
+
+# shellcheck source=/dev/null
+. /etc/os-release
+case "${ID:-}" in
+  ubuntu|debian) ;;
+  *) die "暂只支持 Ubuntu / Debian（检测到 ID=${ID:-unknown}）。" ;;
+esac
+
+# =============================================================================
+# 卸载
+# =============================================================================
+if [[ $UNINSTALL -eq 1 ]]; then
+  banner
+  log "开始卸载霓光博客……"
+  systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
+  rm -f "/etc/systemd/system/${SERVICE_NAME}.service"
+  systemctl daemon-reload || true
+  rm -f "$NGINX_SITE" "$NGINX_LINK"
+  nginx -t 2>/dev/null && systemctl reload nginx || true
+  rm -f "$BIN_PATH"
+  rm -rf "$INSTALL_DIR"
+  if [[ $PURGE -eq 1 ]]; then
+    rm -rf "$DATA_DIR" "$CONF_DIR" "$CRED_FILE"
+    ok "已卸载（含数据）。"
+  else
+    warn "已卸载，但保留了数据目录 ${DATA_DIR} 与配置 ${CONF_DIR}（--purge 可一并删除）。"
+  fi
+  exit 0
+fi
+
+banner
+
+# =============================================================================
+# 第 1 步：网络探测 + 决定对外地址
+# =============================================================================
+log "第 1/8 步 · 探测公网地址……"
+PUBLIC_IPV4="$(curl -fsS --max-time 8 https://api.ipify.org 2>/dev/null || curl -fsS --max-time 8 https://ifconfig.me 2>/dev/null || true)"
+[[ -n "${PUBLIC_IPV4:-}" ]] || PUBLIC_IPV4="$(hostname -I 2>/dev/null | awk '{print $1}')"
+[[ -n "${PUBLIC_IPV4:-}" ]] && ok "检测到 IPv4: ${PUBLIC_IPV4}" || warn "未能自动检测 IPv4（将使用 127.0.0.1 占位，Nginx 仍可正常工作）"
+
+ask_yn() { # ask_yn "问题" "默认(y/n)" -> 返回 0=yes 1=no
+  local question="$1" default="${2:-y}" answer
+  if [[ $ASSUME_YES -eq 1 ]]; then [[ "$default" == "y" ]]; return; fi
+  local hint="[Y/n]"; [[ "$default" == "n" ]] && hint="[y/N]"
+  read -r -p "$(printf '%s❓ %s%s ' "$C_YELLOW" "$question" "$C_RESET")${hint} " answer < /dev/tty || answer="$default"
+  answer="${answer:-$default}"
+  [[ "$answer" =~ ^[Yy](es)?$ ]]
+}
+
+ask_text() { # ask_text "问题" "默认值"
+  local question="$1" default="${2:-}" answer
+  if [[ $ASSUME_YES -eq 1 ]]; then printf '%s' "$default"; return; fi
+  read -r -p "$(printf '%s❓ %s%s ' "$C_YELLOW" "$question" "$C_RESET")${default:+（默认 ${default}）} " answer < /dev/tty || answer="$default"
+  printf '%s' "${answer:-$default}"
+}
+
+DOMAIN=""
+CF_PROXIED=0
+USE_NIP=0
+
+if [[ -n "$OPT_DOMAIN" ]]; then
+  DOMAIN="$OPT_DOMAIN"
+  ok "使用指定域名: ${DOMAIN}"
+else
+  echo
+  log "这台机器的公网地址是：${C_BOLD}${PUBLIC_IPV4:-未知}${C_RESET}"
+  if ask_yn "你有域名吗？（A 记录 / CNAME 已解析到本机也可以）" "n"; then
+    DOMAIN="$(ask_text '请输入域名（例如 blog.example.com）' '')"
+    [[ -n "$DOMAIN" ]] || die "域名不能为空（或者选择无域名模式）。"
+  fi
+fi
+
+if [[ -n "$DOMAIN" ]]; then
+  case "$OPT_CF" in
+    yes) CF_PROXIED=1 ;;
+    no)  CF_PROXIED=0 ;;
+    ask) ask_yn "域名套了 Cloudflare 橙色云（小黄云）吗？" "n" && CF_PROXIED=1 || CF_PROXIED=0 ;;
+  esac
+else
+  echo
+  case "$OPT_NIP" in
+    yes) USE_NIP=1 ;;
+    no)  USE_NIP=0 ;;
+    ask) ask_yn "没有域名 —— 用「随机前缀.你的IP.nip.io」免费域名代替？（可被 Let's Encrypt 正常签发证书）" "y" && USE_NIP=1 || USE_NIP=0 ;;
+  esac
+  if [[ $USE_NIP -eq 1 ]]; then
+    [[ -n "${PUBLIC_IPV4:-}" ]] || die "无法获取公网 IPv4，不能使用 nip.io 模式。"
+    PREFIX="blog-$(openssl rand -hex 3)"
+    DOMAIN="${PREFIX}.${PUBLIC_IPV4}.nip.io"
+    ok "已生成 nip.io 域名: ${DOMAIN}"
+  fi
+fi
+
+# 对外访问地址 & 反代目标
+if [[ -n "$DOMAIN" ]]; then
+  if [[ $CF_PROXIED -eq 1 ]]; then
+    PUBLIC_BASE_URL="https://${DOMAIN}"
+    COOKIE_SECURE=true
+    TLS_MODE="cf"        # 源站自签 443 + 80，CF 负责边缘 TLS
+  else
+    PUBLIC_BASE_URL="https://${DOMAIN}"
+    COOKIE_SECURE=true
+    TLS_MODE="acme"      # certbot HTTP-01 签发受信证书
+  fi
+  ok "对外地址: ${PUBLIC_BASE_URL}（HTTPS）"
+else
+  PUBLIC_BASE_URL="http://${PUBLIC_IPV4:-127.0.0.1}"
+  COOKIE_SECURE=false
+  TLS_MODE="http"        # 纯 IP，裸 HTTP
+  warn "将以纯 HTTP 提供服务（http://${PUBLIC_IPV4}）。Cookie 不加 Secure，介意请绑一个域名。"
+fi
+
+# =============================================================================
+# 第 2 步：系统依赖
+# =============================================================================
+log "第 2/8 步 · 安装系统依赖（apt）……"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq \
+  ca-certificates curl git openssl sqlite3 \
+  build-essential pkg-config libssl-dev \
+  nginx certbot python3-certbot-nginx > /tmp/blog-apt.log 2>&1 \
+  || { tail -n 20 /tmp/blog-apt.log >&2; die "apt 安装失败，详见 /tmp/blog-apt.log"; }
+ok "系统依赖就绪"
+
+# =============================================================================
+# 第 3 步：Rust 工具链
+# =============================================================================
+log "第 3/8 步 · 检查 Rust 工具链……"
+if ! command -v cargo >/dev/null 2>&1 && [[ ! -x "$HOME/.cargo/bin/cargo" ]]; then
+  log "未检测到 cargo，正在通过 rustup 安装（stable, minimal）……"
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+fi
+export PATH="$HOME/.cargo/bin:/usr/local/cargo/bin:$PATH"
+command -v cargo >/dev/null 2>&1 || die "Rust 安装失败：找不到 cargo"
+CARGO_BIN="$(command -v cargo)"
+ok "Rust: $($CARGO_BIN --version)"
+
+# =============================================================================
+# 第 4 步：拉取源码
+# =============================================================================
+log "第 4/8 步 · 拉取源码（${REPO_URL}）……"
+if [[ -d "${INSTALL_DIR}/.git" ]]; then
+  git -C "$INSTALL_DIR" fetch --depth 1 origin main
+  git -C "$INSTALL_DIR" reset --hard origin/main
+  ok "源码已更新"
+else
+  rm -rf "$INSTALL_DIR"
+  git clone --depth 1 "$REPO_URL" "$INSTALL_DIR"
+  ok "源码已克隆到 ${INSTALL_DIR}"
+fi
+
+# =============================================================================
+# 第 5 步：编译后端
+# =============================================================================
+log "第 5/8 步 · 编译 Rust 后端（release，首次约 3~8 分钟）……"
+mkdir -p "$INSTALL_DIR/target"
+(cd "$INSTALL_DIR/backend" && "$CARGO_BIN" build --release --locked 2>/tmp/blog-cargo.log || "$CARGO_BIN" build --release 2>>/tmp/blog-cargo.log) \
+  || { tail -n 30 /tmp/blog-cargo.log >&2; die "cargo build 失败，详见 /tmp/blog-cargo.log"; }
+cp "$INSTALL_DIR/backend/target/release/blog-backend" "$BIN_PATH"
+chmod 755 "$BIN_PATH"
+ok "后端已编译并安装到 ${BIN_PATH}"
+
+# =============================================================================
+# 第 6 步：用户、目录、配置文件（幂等）
+# =============================================================================
+log "第 6/8 步 · 写入用户与配置……"
+if ! id "$APP_USER" >/dev/null 2>&1; then
+  useradd --system --no-create-home --shell /usr/sbin/nologin --user-group "$APP_USER"
+  ok "已创建系统用户 ${APP_USER}"
+fi
+mkdir -p "$DATA_DIR" "$CONF_DIR"
+chown -R "$APP_USER:$APP_USER" "$DATA_DIR"
+chmod 700 "$CONF_DIR"
+
+# 管理员密码：已有配置则复用；--reset-password 强制重置；首次部署随机生成
+GENERATED_PASSWORD=""
+if [[ -n "$OPT_RESET_PASSWORD" ]]; then
+  [[ ${#OPT_RESET_PASSWORD} -ge 8 ]] || die "--reset-password 至少 8 个字符"
+  RESET_PW="$OPT_RESET_PASSWORD"
+elif [[ ! -f "$ENV_FILE" ]]; then
+  if [[ -n "$OPT_ADMIN_PASSWORD" ]]; then
+    [[ ${#OPT_ADMIN_PASSWORD} -ge 8 ]] || die "--admin-password 至少 8 个字符"
+    ADMIN_PW="$OPT_ADMIN_PASSWORD"
+  else
+    ADMIN_PW="$(openssl rand -base64 18 | tr -d '=+/' | cut -c1-20)"
+    GENERATED_PASSWORD="$ADMIN_PW"
+  fi
+fi
+
+{
+  echo "# 霓光博客运行时配置 —— 由 install.sh 生成于 ${TS}"
+  echo "# 修改后执行：systemctl restart ${SERVICE_NAME}"
+  echo "BIND=127.0.0.1:8080"
+  echo "DATABASE_URL=sqlite:${DATA_DIR}/blog.db"
+  echo "STATIC_DIR=${INSTALL_DIR}/docs"
+  echo "PUBLIC_BASE_URL=${PUBLIC_BASE_URL}"
+  echo "COOKIE_SECURE=${COOKIE_SECURE}"
+  echo "RUST_LOG=info"
+  if [[ -n "${ADMIN_PW:-}" ]]; then
+    echo "ADMIN_PASSWORD=${ADMIN_PW}"   # 仅首次写入，用于初始化；见下方清理逻辑
+  fi
+  if [[ -n "${RESET_PW:-}" ]]; then
+    echo "RESET_ADMIN_PASSWORD=${RESET_PW}"
+  fi
+} > "$ENV_FILE"
+chmod 600 "$ENV_FILE"
+chown root:root "$ENV_FILE"
+
+# =============================================================================
+# 第 7 步：systemd 单元
+# =============================================================================
+log "第 7/8 步 · 配置 systemd 服务……"
+cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
+[Unit]
+Description=Nebula Blog (Rust + SQLite)
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=${APP_USER}
+Group=${APP_USER}
+EnvironmentFile=${ENV_FILE}
+Environment=HOME=/nonexistent
+ExecStart=${BIN_PATH}
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=${DATA_DIR}
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable "$SERVICE_NAME" >/dev/null
+systemctl restart "$SERVICE_NAME"
+
+# 等待健康检查
+log "等待后端就绪（/api/health）……"
+for i in $(seq 1 40); do
+  if curl -fsS --max-time 2 http://127.0.0.1:8080/api/health >/dev/null 2>&1; then
+    ok "后端健康检查通过"
+    break
+  fi
+  if [[ $i -eq 40 ]]; then
+    journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
+    die "后端 80 秒内未就绪，日志见上。"
+  fi
+  sleep 2
+done
+
+# 首个健康启动后：清理一次性 ADMIN_PASSWORD / RESET_ADMIN_PASSWORD（更卫生）
+if grep -qE '^(ADMIN_PASSWORD|RESET_ADMIN_PASSWORD)=' "$ENV_FILE"; then
+  sed -i -E '/^(ADMIN_PASSWORD|RESET_ADMIN_PASSWORD)=/d' "$ENV_FILE"
+  ok "已从配置文件移除一次性密码字段（密码已哈希入库）"
+fi
+
+# =============================================================================
+# 第 8 步：Nginx 反代 + HTTPS
+# =============================================================================
+log "第 8/8 步 · 配置 Nginx 反向代理……"
+
+write_nginx_http_block() {
+  cat <<EOF
+server {
+    listen 80;
+    ${2:-}
+    server_name ${1:-_};
+    client_max_body_size 4m;
+
+    # 静态资源长缓存（带 hash 的文件由 no-cache 兜底 HTML）
+    location ~* \\.(?:css|js|svg|woff2?|png|jpg|jpeg|webp|ico)$ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host \$host;
+        add_header Cache-Control "public, max-age=604800";
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 60s;
+    }
+}
+EOF
+}
+
+rm -f /etc/nginx/sites-enabled/default
+
+case "$TLS_MODE" in
+  http)
+    write_nginx_http_block "_" "listen [::]:80;" > "$NGINX_SITE"
+    ;;
+  acme)
+    # 先放行 HTTP 给 certbot，签到证书后再强制 HTTPS
+    write_nginx_http_block "$DOMAIN" > "$NGINX_SITE"
+    ln -sf "$NGINX_SITE" "$NGINX_LINK"
+    nginx -t && systemctl reload nginx
+    log "调用 certbot 签发 Let's Encrypt 证书（HTTP-01）……"
+    if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect; then
+      ok "HTTPS 证书签发成功"
+    else
+      warn "certbot 签发失败（常见原因：域名未解析到本机 / 80 端口未放行 / LE 频率限制）。已回退为 HTTP。"
+      TLS_MODE="acme-failed"
+    fi
+    ;;
+  cf)
+    mkdir -p /etc/ssl/blog
+    if [[ ! -f /etc/ssl/blog/origin.pem ]]; then
+      openssl req -x509 -newkey rsa:2048 -nodes \
+        -keyout /etc/ssl/blog/origin.key -out /etc/ssl/blog/origin.pem \
+        -days 3650 -subj "/CN=${DOMAIN}" -addext "subjectAltName=DNS:${DOMAIN}" >/dev/null 2>&1
+      chmod 600 /etc/ssl/blog/origin.key
+    fi
+    cat > "$NGINX_SITE" <<EOF
+# Cloudflare 橙色云：源站 443 使用自签证书，边缘由 CF 提供受信证书
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${DOMAIN};
+    client_max_body_size 4m;
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name ${DOMAIN};
+    ssl_certificate     /etc/ssl/blog/origin.pem;
+    ssl_certificate_key /etc/ssl/blog/origin.key;
+    client_max_body_size 4m;
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+EOF
+    ;;
+esac
+
+if [[ "$TLS_MODE" != "acme" ]]; then
+  ln -sf "$NGINX_SITE" "$NGINX_LINK"
+  nginx -t && systemctl reload nginx || systemctl restart nginx
+fi
+ok "Nginx 已生效"
+
+# =============================================================================
+# 收尾：凭据文件 + 总结
+# =============================================================================
+if [[ -n "$GENERATED_PASSWORD" || -n "${RESET_PW:-}" || -n "${OPT_RESET_PASSWORD:-}" ]]; then
+  PW="${RESET_PW:-$GENERATED_PASSWORD}"
+  umask 077
+  {
+    echo "霓光博客 · 部署凭据（$(date '+%F %T')）"
+    echo "────────────────────────────"
+    echo "博客前台:   ${PUBLIC_BASE_URL}/"
+    echo "管理员面板: ${PUBLIC_BASE_URL}/admin"
+    echo "管理员密码: ${PW}"
+    echo "数据库:     ${DATA_DIR}/blog.db"
+    echo "配置:       ${ENV_FILE}"
+    echo "服务管理:   systemctl {status,restart} ${SERVICE_NAME}"
+    echo "日志:       journalctl -u ${SERVICE_NAME} -f"
+  } > "$CRED_FILE"
+  chmod 600 "$CRED_FILE"
+fi
+
+echo
+log "${C_GREEN}${C_BOLD}部署完成！${C_RESET}"
+echo "  ${C_BOLD}博客前台${C_RESET}   ${PUBLIC_BASE_URL}/"
+echo "  ${C_BOLD}管理员面板${C_RESET} ${PUBLIC_BASE_URL}/admin"
+[[ -n "$GENERATED_PASSWORD" ]] && echo "  ${C_BOLD}管理员密码${C_RESET} ${C_YELLOW}${GENERATED_PASSWORD}${C_RESET}  (已保存到 ${CRED_FILE})"
+[[ -n "${RESET_PW:-}" ]] && echo "  ${C_BOLD}管理员密码${C_RESET} ${C_YELLOW}已重置为您指定的密码${C_RESET}"
+echo
+if [[ "$TLS_MODE" == "cf" ]]; then
+  warn "Cloudflare 橙色云模式：请在 CF 控制台把 SSL/TLS 模式设为「Full」（或「灵活 Flexible」也可）。"
+  warn "源站已监听 443（自签证书）与 80，Full 模式可正常回源；Full (Strict) 则需要可信证书（可改用 CF Origin CA）。"
+elif [[ "$TLS_MODE" == "acme-failed" ]]; then
+  warn "HTTPS 未能自动签发：请确认域名 A 记录指向 ${PUBLIC_IPV4}，80/443 端口放行后，重新运行本脚本或手动执行："
+  echo "    certbot --nginx -d ${DOMAIN}"
+elif [[ -z "$DOMAIN" ]]; then
+  warn "当前为裸 IP 的 HTTP 模式。推荐之后绑定域名并重跑本脚本，即可自动升级 HTTPS。"
+fi
+warn "如果外部无法访问，请检查云厂商安全组 / 防火墙是否放行 80 和 443 端口。"
+echo

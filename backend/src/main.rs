@@ -1,0 +1,91 @@
+//! 霓光博客后端入口：配置 → 数据库迁移 → 路由 → 静态托管。
+//!
+//! 目录约定（deploy 脚本与本地开发一致）：
+//!   STATIC_DIR/
+//!     blog/    博客前台（/ 与各文章页）
+//!     admin/   管理员面板（/admin）
+//!     shared/  两端共享的 CSS token 与 JS
+
+mod config;
+mod db;
+mod error;
+mod markdown;
+mod models;
+mod routes;
+mod state;
+
+use axum::{routing::{get, post, put, delete}, Router};
+use config::Config;
+use state::{AppState, LoginLimiter};
+use std::{net::SocketAddr, path::PathBuf, sync::{Arc, Mutex}};
+use tower_http::{compression::CompressionLayer, services::ServeDir, trace::TraceLayer};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info,tower_http=info".into()),
+        )
+        .init();
+
+    let cfg = Config::from_env();
+    let static_root = PathBuf::from(&cfg.static_dir);
+    let blog_dir = static_root.join("blog");
+    let admin_dir = static_root.join("admin");
+    let shared_dir = static_root.join("shared");
+    for (name, dir) in [("blog", &blog_dir), ("admin", &admin_dir), ("shared", &shared_dir)] {
+        if !dir.is_dir() {
+            tracing::warn!("静态目录缺失: {} ({}) — 对应页面将 404", name, dir.display());
+        }
+    }
+
+    let pool = db::connect_and_migrate(&cfg).await?;
+    db::ensure_admin_password(&pool, &cfg).await?;
+    db::seed_demo_content(&pool).await?;
+
+    let cfg = Arc::new(cfg);
+    let state = AppState {
+        pool,
+        cfg: Arc::clone(&cfg),
+        login_limiter: Arc::new(Mutex::new(LoginLimiter::default())),
+    };
+
+    let bind: SocketAddr = cfg.bind;
+
+    let api = Router::new()
+        // 公开
+        .route("/api/health", get(routes::public::health))
+        .route("/api/posts", get(routes::public::list_posts))
+        .route("/api/posts/{slug}", get(routes::public::get_post))
+        .route("/api/posts/{slug}/view", post(routes::public::view_post))
+        .route("/api/tags", get(routes::public::list_tags))
+        .route("/rss.xml", get(routes::public::rss))
+        // 管理端会话
+        .route("/api/admin/login", post(routes::admin::login))
+        .route("/api/admin/logout", post(routes::admin::logout))
+        .route("/api/admin/me", get(routes::admin::me))
+        // 管理端文章
+        .route("/api/admin/posts", get(routes::admin::list_all_posts).post(routes::admin::create_post))
+        .route("/api/admin/posts/{id}", get(routes::admin::get_post_admin).put(routes::admin::update_post).delete(routes::admin::delete_post))
+        .route("/api/admin/posts/{id}/toggle-publish", post(routes::admin::toggle_publish))
+        .route("/api/admin/preview", post(routes::admin::preview))
+        .route("/api/admin/stats", get(routes::admin::stats))
+        .route("/api/admin/password", post(routes::admin::change_password))
+        .with_state(state);
+
+    let app = Router::new()
+        .merge(api)
+        // /admin → 管理员面板（目录里自带 index.html，自动 301 到 /admin/）
+        .nest_service("/admin", ServeDir::new(&admin_dir).append_index_html_on_directories(true))
+        .nest_service("/shared", ServeDir::new(&shared_dir))
+        // 其余路径全部落到博客前台（/ → blog/index.html，/post.html?slug=… 等）
+        .fallback_service(ServeDir::new(&blog_dir).append_index_html_on_directories(true))
+        .layer(CompressionLayer::new())
+        .layer(TraceLayer::new_for_http());
+
+    let listener = tokio::net::TcpListener::bind(bind).await?;
+    tracing::info!("霓光博客后端启动，监听 http://{bind}");
+    axum::serve(listener, app).await?;
+    Ok(())
+}
