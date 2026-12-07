@@ -180,7 +180,7 @@ body {
   box-shadow: var(--md-elevation-2);
 }
 
-/* 强毛玻璃（侧边栏 / Hero 卡） */
+/* 强毛玻璃（侧边栏） */
 .glass-strong {
   background: var(--glass-bg-strong);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -471,8 +471,8 @@ body {
   /* 回退：只让使用主题色的组件做 380ms 颜色过渡，不拖整棵 DOM */
   :root.theme-animating :where(
     body, .ambient, .topbar, .sidebar, .nav-item, .glass, .glass-strong,
-    .hero, .card, .post-card, .panel, .stat-card, .editor-form, .demo-banner,
-    .site-footer, .side-footer, .search, .stat, .toc, .article, .brand-mark,
+    .card, .post-card, .panel, .stat-card, .editor-form, .demo-banner,
+    .site-footer, .side-footer, .search, .toc, .article, .brand-mark,
     .nav-rail, .drawer, .admin-appbar, .posts-toolbar, .settings-card,
     .markdown-body pre, .icon-btn, .chip, .btn
   ) {

@@ -178,8 +178,6 @@ if (page === 'home') {
       counter.textContent = String(data.total);
       const navPC = document.getElementById('navPostCount');
       if (navPC) navPC.textContent = String(data.total);
-      const statP = document.getElementById('statPosts');
-      if (statP) statP.textContent = String(data.total);
       listMeta.textContent = state.q || state.tag
         ? `过滤：${state.q ? `关键词「${state.q}」` : ''}${state.q && state.tag ? ' + ' : ''}${state.tag ? `标签「${state.tag}」` : ''}`
         : `共 ${data.total} 篇文章`;
@@ -206,8 +204,6 @@ if (page === 'home') {
     }
     const navTC = document.getElementById('navTagCount');
     if (navTC) navTC.textContent = String(tags.length);
-    const statT = document.getElementById('statTags');
-    if (statT) statT.textContent = String(tags.length);
   }
 
   async function refreshTagChips() {

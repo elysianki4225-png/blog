@@ -32,8 +32,7 @@
 
 ```
 docs/                  # GitHub Pages 根目录，同时被后端 ServeDir 托管
-  index.html           #   Pages 落地页（博客 / 管理员面板双入口）
-  blog/                #   博客前台（生产站 / 直接提供）
+  blog/                #   博客前台（生产站 / 与 Pages 试用界面一致）
   admin/               #   管理员面板（生产站 /admin）
   shared/              #   两端共享：M3 设计令牌、prose.css、site.js、api.js、ui.js、demo-data.js
 backend/               # Rust 后端（axum + sqlx/SQLite）
@@ -80,7 +79,7 @@ sudo bash install.sh -y                                 # 全默认（nip.io 模
 
 名字**不写死**在任何模板里，改一处即可：
 
-- `docs/shared/site.js` 里的 `SITE.name` —— 前端显示（前台 / 后台 / 落地页都从这里读）
+- `docs/shared/site.js` 里的 `SITE.name` —— 前端显示回退值（Pages 试用界面）
 - 部署时用 `--name '博客名'` —— 写入后端环境变量 `SITE_NAME`，RSS 标题和 `/api/health` 都会带回这个名字，前端**优先用后端返回的名字**，因此正式部署用 `--name` 一处即可同时改前后台
 - GitHub Pages 静态预览没有后端，使用 `site.js` 里的默认值
 
