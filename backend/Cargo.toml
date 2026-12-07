@@ -6,7 +6,7 @@ description = "自托管博客后端（axum + SQLite）"
 license = "MIT"
 
 [dependencies]
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.6", features = ["fs", "trace", "compression-br", "compression-gzip", "compression-deflate"] }
 serde = { version = "1", features = ["derive"] }
@@ -20,6 +20,9 @@ ammonia = "4"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 thiserror = "2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+aes-gcm = "0.10"
+sha2 = "0.10"
 
 [profile.release]
 # 小 VPS 友好的轻量构建：thin LTO + 默认并行 codegen，兼顾体积与内存峰值

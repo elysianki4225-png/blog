@@ -1,9 +1,10 @@
 //! 公开 API：文章列表 / 详情 / 标签 / 浏览量 + 健康检查 + RSS。
 
 use crate::{
-    db,
+    crypto, db,
     error::AppError,
     models::{ListParams, PostFull, PostListResponse},
+    settings,
     state::AppState,
 };
 use axum::{
@@ -16,15 +17,20 @@ use axum::{
 use super::common::{rows_to_summaries, PostRow};
 
 const PER_PAGE: i64 = 9;
-const COLS: &str = "p.id, p.slug, p.title, p.excerpt, p.content_md, p.content_html, p.published, p.view_count, p.created_at, p.updated_at, p.published_at";
+const COLS: &str = "p.id, p.slug, p.title, p.excerpt, p.published, p.view_count, p.created_at, p.updated_at, p.published_at";
 
 /// GET /api/health
 pub async fn health(State(state): State<AppState>) -> impl IntoResponse {
+    let (site_name, accent) = settings::load(&state.pool, &state.cfg)
+        .await
+        .map(|s| (s.site_name, s.accent))
+        .unwrap_or_else(|_| (state.cfg.site_name.clone(), crate::settings::DEFAULT_ACCENT.to_string()));
     Json(serde_json::json!({
         "status": "ok",
         "service": "blog-backend",
         "version": env!("CARGO_PKG_VERSION"),
-        "site_name": state.cfg.site_name,
+        "site_name": site_name,
+        "accent": accent,
     }))
 }
 
@@ -39,11 +45,22 @@ pub async fn list_posts(
     // 动态拼装 WHERE（全部走参数绑定，无注入风险）
     let mut wheres = vec!["p.published = 1".to_string()];
     let mut binds: Vec<String> = Vec::new();
+    let mut id_binds: Vec<i64> = Vec::new();
     if let Some(q) = params.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        wheres.push("(p.title LIKE '%' || ? || '%' OR p.excerpt LIKE '%' || ? || '%' OR p.content_md LIKE '%' || ? || '%')".to_string());
-        binds.push(q.to_string());
-        binds.push(q.to_string());
-        binds.push(q.to_string());
+        let fts_ids = db::fts_search(&state.pool, state.cfg.fts_enabled, q).await;
+        if state.cfg.fts_enabled && fts_ids.len() <= 5000 {
+            if fts_ids.is_empty() {
+                wheres.push("0 = 1".to_string());
+            } else {
+                let placeholders = fts_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+                wheres.push(format!("p.id IN ({placeholders})"));
+                id_binds = fts_ids;
+            }
+        } else {
+            wheres.push("(p.title LIKE '%' || ? || '%' OR p.excerpt LIKE '%' || ? || '%')".to_string());
+            binds.push(q.to_string());
+            binds.push(q.to_string());
+        }
     }
     if let Some(tag) = params.tag.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         wheres.push(
@@ -59,6 +76,9 @@ pub async fn list_posts(
     for b in &binds {
         q = q.bind(b);
     }
+    for id in &id_binds {
+        q = q.bind(id);
+    }
     let total: i64 = q.fetch_one(&state.pool).await?;
 
     // 分页数据
@@ -68,6 +88,9 @@ pub async fn list_posts(
     let mut q = sqlx::query_as::<_, PostRow>(&list_sql);
     for b in &binds {
         q = q.bind(b);
+    }
+    for id in &id_binds {
+        q = q.bind(id);
     }
     let rows = q.bind(PER_PAGE).bind(offset).fetch_all(&state.pool).await?;
 
@@ -91,7 +114,16 @@ pub async fn get_post(
         .await?;
     let row = row.ok_or(AppError::NotFound)?;
     let tags = db::tags_of(&state.pool, row.id).await?;
-    let (content_md, content_html) = (row.content_md.clone(), row.content_html.clone());
+    let cipher: Option<Vec<u8>> = sqlx::query_scalar("SELECT content_cipher FROM posts WHERE id = ?")
+        .bind(row.id)
+        .fetch_one(&state.pool)
+        .await?;
+    let content_md = cipher
+        .as_deref()
+        .map(|c| crypto::decrypt_str(&db::post_key(&state.content_key), c))
+        .transpose()?
+        .unwrap_or_default();
+    let content_html = crate::markdown::render_markdown(&content_md);
     let summary = row.into_summary(tags);
     Ok(Json(PostFull {
         summary,
@@ -144,7 +176,10 @@ pub async fn rss(State(state): State<AppState>) -> Result<impl IntoResponse, App
         .await?;
     let posts = rows_to_summaries(&state.pool, rows).await?;
     let base = &state.cfg.public_base_url;
-    let site_name = &state.cfg.site_name;
+    let site_name = settings::load(&state.pool, &state.cfg)
+        .await
+        .map(|s| s.site_name)
+        .unwrap_or_else(|_| state.cfg.site_name.clone());
 
     let mut items = String::new();
     for p in &posts {
@@ -152,7 +187,7 @@ pub async fn rss(State(state): State<AppState>) -> Result<impl IntoResponse, App
             "<item><title>{title}</title><link>{base}/post.html?slug={slug}</link><guid isPermaLink=\"true\">{base}/post.html?slug={slug}</guid><pubDate>{date}</pubDate><description>{excerpt}</description></item>\n",
             title = xml_escape(&p.title),
             slug = xml_escape(&p.slug),
-            date = xml_escape(p.published_at.as_deref().unwrap_or(&p.created_at)),
+            date = xml_escape(&rfc822_from_sqlite(p.published_at.as_deref().unwrap_or(&p.created_at))),
             excerpt = xml_escape(&p.excerpt),
         ));
     }
@@ -164,7 +199,7 @@ pub async fn rss(State(state): State<AppState>) -> Result<impl IntoResponse, App
 <link>{base}</link>
 <description>自托管博客</description>
 {items}</channel></rss>"#,
-        site_name = xml_escape(site_name),
+        site_name = xml_escape(&site_name),
         base = xml_escape(base),
         items = items,
     );
@@ -173,6 +208,35 @@ pub async fn rss(State(state): State<AppState>) -> Result<impl IntoResponse, App
         [(header::CONTENT_TYPE, "application/rss+xml; charset=utf-8")],
         body,
     ))
+}
+
+/// SQLite datetime('now') → RFC-822（RSS pubDate）。失败时原样返回。
+fn rfc822_from_sqlite(dt: &str) -> String {
+    // 输入形如 "2026-12-07 08:30:00"
+    let mut it = dt.split_whitespace();
+    let (Some(date_part), Some(time_part)) = (it.next(), it.next()) else { return dt.to_string() };
+    let d: Vec<i64> = date_part.split('-').filter_map(|p| p.parse().ok()).collect();
+    let t: Vec<i64> = time_part.split(':').filter_map(|p| p.parse().ok()).collect();
+    if d.len() != 3 || t.len() != 3 { return dt.to_string() }
+    let (y, m, day) = (d[0], d[1], d[2]);
+    let (hh, mm, ss) = (t[0], t[1], t[2]);
+    // days-from-civil（Howard Hinnant 算法），用于算星期
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = if y2 >= 0 { y2 } else { y2 - 399 } / 400;
+    let yoe = y2 - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    let weekday = (days.rem_euclid(7) + 4) % 7; // 1970-01-01 = 周四 = 4
+    const WD: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MO: [&str; 12] = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    if !(1..=12).contains(&m) { return dt.to_string() }
+    format!("{wd}, {day:02} {mo} {y:04} {hh:02}:{mm:02}:{ss:02} GMT",
+        wd = WD[weekday as usize],
+        mo = MO[(m - 1) as usize],
+        day = day,
+        hh = hh, mm = mm, ss = ss)
 }
 
 fn xml_escape(s: &str) -> String {

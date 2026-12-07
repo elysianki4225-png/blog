@@ -88,3 +88,14 @@ pub struct AdminStats {
     pub tag_count: i64,
     pub recent: Vec<PostSummary>,
 }
+
+/// 管理端文章列表分页参数。
+#[derive(Deserialize)]
+pub struct AdminListParams {
+    pub q: Option<String>,
+    pub page: Option<i64>,
+    pub per_page: Option<i64>,
+    /// published | draft | 其它/all = 全部
+    pub status: Option<String>,
+}
+

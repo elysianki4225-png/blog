@@ -6,7 +6,7 @@
  */
 
 import {
-  api, apiHealth, escapeHtml, formatDate,
+  api, apiHealth, escapeHtml, formatDate, API_BASE,
 } from '../../shared/api.js';
 import {
   initTheme, toggleTheme, bindDrawer, showSnackbar, confirmDialog, initSite,
@@ -15,7 +15,9 @@ import { DEMO_POSTS } from '../../shared/demo-data.js';
 
 initTheme();
 const HEALTH = await apiHealth();
-initSite(undefined, HEALTH?.site_name);
+if (HEALTH?.accent && window.BlogAccent) window.BlogAccent.apply(HEALTH.accent);
+if (HEALTH?.site_name) initSite(undefined, HEALTH.site_name);
+else initSite(undefined, undefined);
 document.querySelectorAll('[data-theme-toggle]').forEach((btn) =>
   btn.addEventListener('click', toggleTheme));
 
@@ -36,6 +38,39 @@ const body = document.body;
 let demoPosts = DEMO ? DEMO_POSTS.map((p) => ({ ...p, tags: [...p.tags] })) : [];
 let demoId = 1000;
 const nowStr = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+
+/* —— 预览模式：设置也是可玩的内存数据（localStorage 持久化，仍仅供验收） —— */
+const DEMO_SETTINGS_KEY = 'blog-demo-settings-v1';
+const demoSettingsDefaults = {
+  site_name: '我的博客',
+  accent: '#0B57D0',
+  storage_mode: 'disk',
+  tg_bot_token: '',
+  tg_chat_id: '',
+  setup_completed: false,
+};
+function loadDemoSettings() {
+  try {
+    return { ...demoSettingsDefaults, ...(JSON.parse(localStorage.getItem(DEMO_SETTINGS_KEY)) || {}) };
+  } catch {
+    return { ...demoSettingsDefaults };
+  }
+}
+function saveDemoSettings(patch) {
+  const merged = { ...loadDemoSettings(), ...patch };
+  try { localStorage.setItem(DEMO_SETTINGS_KEY, JSON.stringify(merged)); } catch { /* 忽略 */ }
+  return merged;
+}
+const DEMO_DOMAIN_DEFAULTS = {
+  settings: {
+    mode: 'domain', userHost: '', adminHost: '',
+    cdn: 'none', cdnName: 'Cloudflare', sslMode: 'auto',
+    cfHttpPort: 80, cfHttpsPort: 443,
+    realIpHeader: 'cf-connecting-ip', cfOnly: false,
+    adminOrigin: null,
+  },
+  result: null,
+};
 
 const demoStore = {
   listAll() {
@@ -216,11 +251,6 @@ function shortDate(value) {
     : d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' });
 }
 
-async function loadPosts() {
-  if (DEMO) return demoStore.listAll().map(demoStore.summaryOf);
-  const { posts } = await api('/api/admin/posts');
-  return posts;
-}
 async function loadStats() {
   if (DEMO) return demoStore.stats();
   return api('/api/admin/stats');
@@ -252,7 +282,8 @@ async function refreshDashboard() {
 /* ================================================================
    文章列表（过滤 + 搜索）
    ================================================================ */
-const listState = { all: [], filter: 'all', q: '' };
+const listState = { all: [], filter: 'all', q: '', page: 1, perPage: 20, total: 0, totalPages: 1 };
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 const postsTableBody = () => $('postsTable').querySelector('tbody');
 
 function filteredPosts() {
@@ -267,9 +298,11 @@ function filteredPosts() {
   });
 }
 
-function renderPostsTable() {
-  const rows = filteredPosts();
-  $('postsTotalLabel').textContent = String(listState.all.length);
+function renderPostsTable(rows) {
+  $('postsTotalLabel').textContent = String(listState.total);
+  $('postsPageLabel').textContent = `第 ${listState.page} 页 / 共 ${listState.totalPages} 页`;
+  $('postsPrevPage').disabled = listState.page <= 1;
+  $('postsNextPage').disabled = listState.page >= listState.totalPages;
   postsTableBody().innerHTML = rows.length
     ? rows.map((p) => `
         <tr data-id="${p.id}">
@@ -292,28 +325,52 @@ function renderPostsTable() {
 
 async function refreshPosts() {
   try {
-    listState.all = await loadPosts();
-    renderPostsTable();
+    if (DEMO) {
+      listState.all = demoStore.listAll().map(demoStore.summaryOf);
+      const filtered = filteredPosts();
+      listState.total = filtered.length;
+      listState.totalPages = Math.max(1, Math.ceil(filtered.length / listState.perPage));
+      if (listState.page > listState.totalPages) listState.page = listState.totalPages;
+      const start = (listState.page - 1) * listState.perPage;
+      renderPostsTable(filtered.slice(start, start + listState.perPage));
+      return;
+    }
+    const params = new URLSearchParams({ page: String(listState.page), per_page: String(listState.perPage) });
+    if (listState.q) params.set('q', listState.q);
+    if (listState.filter !== 'all') params.set('status', listState.filter);
+    const data = await api(`/api/admin/posts?${params}`);
+    listState.all = data.posts || [];
+    listState.total = Number(data.total ?? listState.all.length);
+    listState.totalPages = Math.max(1, Math.ceil(listState.total / listState.perPage));
+    renderPostsTable(listState.all);
   } catch (err) {
     console.error('文章列表加载失败', err);
     showSnackbar('文章列表加载失败');
   }
 }
 
+const searchDebounced = debounce(() => { listState.page = 1; refreshPosts(); }, 280);
 $('postsSearchInput').addEventListener('input', (e) => {
   listState.q = e.target.value.trim().toLowerCase();
-  renderPostsTable();
+  searchDebounced();
+});
+$('postsPrevPage')?.addEventListener('click', () => {
+  if (listState.page > 1) { listState.page -= 1; refreshPosts(); }
+});
+$('postsNextPage')?.addEventListener('click', () => {
+  if (listState.page < listState.totalPages) { listState.page += 1; refreshPosts(); }
 });
 $('postsFilterChips').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-filter]');
   if (!btn) return;
   listState.filter = btn.dataset.filter;
+  listState.page = 1;
   document.querySelectorAll('#postsFilterChips .chip').forEach((c) => {
     const active = c === btn;
     c.classList.toggle('active', active);
     c.setAttribute('aria-selected', String(active));
   });
-  renderPostsTable();
+  refreshPosts();
 });
 
 $('postsTable').addEventListener('click', async (e) => {
@@ -651,3 +708,607 @@ async function enterApp() {
     setAuth('out');
   }
 })();
+
+/* ================================================================
+   设置：站点与主题色
+   ================================================================ */
+const ACCENT_PRESETS = ['#0B57D0', '#0078D4', '#0F766E', '#15803D', '#B45309', '#C2410C', '#B91C1C', '#BE185D', '#33415C', '#2F3E46'];
+const normalizeHex = (v) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(v).trim());
+  return m ? '#' + m[1].toUpperCase() : null;
+};
+let accentDraft = '#0B57D0';
+let siteDraft = { site_name: '我的博客', storage_mode: 'disk', tg_bot_token_set: false, tg_chat_id: '' };
+
+function syncSwatches(container, hex) {
+  if (!container) return;
+  container.querySelectorAll('[data-accent]').forEach((btn) => {
+    btn.setAttribute('aria-checked', String(btn.dataset.accent.toUpperCase() === hex.toUpperCase()));
+  });
+}
+function renderSwatches(container, onPick) {
+  if (!container) return;
+  container.innerHTML = ACCENT_PRESETS.map((hex) =>
+    `<button type="button" class="accent-swatch" role="radio" aria-checked="false" data-accent="${hex}" style="background:${hex}" aria-label="主题色 ${hex}"></button>`).join('');
+  container.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-accent]');
+    if (btn) onPick(btn.dataset.accent);
+  });
+}
+function applyAccentEverywhere(hex) {
+  if (window.BlogAccent) window.BlogAccent.apply(hex);
+}
+function setAccentDraft(hex, { applyLive = true } = {}) {
+  const norm = normalizeHex(hex) || accentDraft;
+  accentDraft = norm;
+  const upper = norm.toUpperCase();
+  for (const id of ['accentHex', 'wizAccentHex']) { const el = $(id); if (el) el.value = upper; }
+  for (const id of ['accentCustom', 'wizAccentCustom']) { const el = $(id); if (el) el.value = norm.toLowerCase(); }
+  $('accentPill').textContent = upper;
+  $('wizSummaryHex').textContent = upper;
+  $('wizSummaryDot').style.background = upper;
+  syncSwatches($('accentSwatches'), norm);
+  syncSwatches($('wizAccentSwatches'), norm);
+  if (applyLive) applyAccentEverywhere(norm);
+}
+
+renderSwatches($('accentSwatches'), (hex) => setAccentDraft(hex));
+renderSwatches($('wizAccentSwatches'), (hex) => setAccentDraft(hex));
+for (const id of ['accentHex', 'wizAccentHex']) {
+  $(id)?.addEventListener('change', (e) => setAccentDraft(e.target.value));
+  $(id)?.addEventListener('input', (e) => { const n = normalizeHex(e.target.value); if (n) setAccentDraft(n); });
+}
+for (const id of ['accentCustom', 'wizAccentCustom']) {
+  $(id)?.addEventListener('input', (e) => setAccentDraft(e.target.value));
+}
+
+$('siteForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const siteName = $('siteNameInput').value.trim();
+  if (!siteName) { showSnackbar('站点名不能为空'); return; }
+  try {
+    if (DEMO) {
+      saveDemoSettings({ site_name: siteName, accent: accentDraft });
+    } else {
+      await api('/api/admin/settings', { method: 'PUT', body: { site_name: siteName, accent: accentDraft } });
+    }
+    document.querySelectorAll('[data-site-name]').forEach((el) => { el.textContent = siteName; });
+    document.title = `${siteName} · 管理后台`;
+    showSnackbar('站点设置已保存');
+  } catch (err) {
+    showSnackbar(`保存失败：${err.message}`);
+  }
+});
+
+/* ================================================================
+   设置：存储（磁盘 / Telegram）
+   ================================================================ */
+function setStoragePill(mode) {
+  const label = mode === 'telegram' ? 'Telegram' : '磁盘';
+  $('storagePill').textContent = label;
+  const hint = $('storageModeHint'); if (hint) hint.textContent = label;
+}
+function syncStorageFields(mode) {
+  $('tgFields').hidden = mode !== 'telegram';
+  $('wizTgFields').hidden = mode !== 'telegram';
+}
+for (const input of document.querySelectorAll('input[name="storageMode"]')) {
+  input.addEventListener('change', () => syncStorageFields(input.value));
+}
+for (const input of document.querySelectorAll('input[name="wizStorageMode"]')) {
+  input.addEventListener('change', () => syncStorageFields(input.value));
+}
+$('tgTokenToggle')?.addEventListener('click', () => {
+  const el = $('tgTokenInput');
+  el.type = el.type === 'password' ? 'text' : 'password';
+});
+
+async function saveStorageSettings() {
+  const mode = document.querySelector('input[name="storageMode"]:checked')?.value || 'disk';
+  const token = $('tgTokenInput').value.trim();
+  const chat = $('tgChatIdInput').value.trim();
+  if (mode === 'telegram' && !token && !siteDraft.tg_bot_token_set) {
+    showSnackbar('请填写 Bot Token'); return false;
+  }
+  if (mode === 'telegram' && !chat) { showSnackbar('请填写 Chat ID'); return false; }
+  try {
+    if (DEMO) {
+      const patch = { storage_mode: mode, tg_chat_id: chat };
+      if (token) patch.tg_bot_token = token;
+      const saved = saveDemoSettings(patch);
+      siteDraft.tg_bot_token_set = Boolean(saved.tg_bot_token);
+      siteDraft.tg_chat_id = saved.tg_chat_id;
+      siteDraft.storage_mode = mode;
+    } else {
+      const body = { storage_mode: mode, tg_chat_id: chat };
+      if (token) body.tg_bot_token = token;
+      const saved = await api('/api/admin/settings', { method: 'PUT', body });
+      siteDraft = { ...siteDraft, storage_mode: saved.storage_mode, tg_chat_id: saved.tg_chat_id, tg_bot_token_set: saved.tg_bot_token_set };
+      $('tgTokenInput').value = '';
+      $('tgTokenInput').placeholder = saved.tg_bot_token_set ? `已保存（${saved.tg_bot_token_hint}）` : '123456789:AA-…';
+    }
+    setStoragePill(mode);
+    showSnackbar('存储设置已保存');
+    return true;
+  } catch (err) {
+    showSnackbar(`保存失败：${err.message}`);
+    return false;
+  }
+}
+$('storageSaveBtn')?.addEventListener('click', saveStorageSettings);
+
+async function testTelegram(tokenId, chatId, resultId) {
+  const token = $(tokenId).value.trim();
+  const chat = $(chatId).value.trim();
+  const result = $(resultId);
+  result.textContent = '连接中…';
+  result.className = 'small';
+  try {
+    if (DEMO) {
+      await new Promise((r) => setTimeout(r, 650));
+      if (!chat) throw new Error('请先填写 Chat ID');
+      result.textContent = '已连接 @demo_blog_bot（预览数据）';
+      result.classList.add('ok');
+      return;
+    }
+    const body = {};
+    if (token) body.tgBotToken = token;
+    if (chat) body.tgChatId = chat;
+    const res = await api('/api/admin/settings/test-telegram', { method: 'POST', body });
+    result.textContent = `已连接 @${res.bot}（${res.chat}）`;
+    result.classList.add('ok');
+  } catch (err) {
+    result.textContent = `连接失败：${err?.message || '未知错误'}`;
+    result.classList.add('err');
+  }
+}
+$('tgTestBtn')?.addEventListener('click', () => testTelegram('tgTokenInput', 'tgChatIdInput', 'tgTestResult'));
+$('wizTgTestBtn')?.addEventListener('click', () => testTelegram('wizTgToken', 'wizTgChat', 'wizTgTestResult'));
+
+/* ================================================================
+   设置：域名与 CDN（n-ui 同款：用户端 / 管理端独立回源）
+   ================================================================ */
+const HTTP_PORT_PRESETS = [80, 8080, 8880, 2052, 2082, 2086, 2095];
+const HTTPS_PORT_PRESETS = [443, 2053, 2083, 2087, 2096, 8443];
+
+function renderPortChips(containerId, ports, inputId) {
+  const box = $(containerId);
+  if (!box) return;
+  box.innerHTML = ports.map((p) => `<button type="button" class="port-chip" data-port="${p}">${p}</button>`).join('');
+  box.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-port]');
+    if (chip) $(inputId).value = chip.dataset.port;
+  });
+}
+renderPortChips('httpPortChips', HTTP_PORT_PRESETS, 'cfHttpPortInput');
+renderPortChips('httpsPortChips', HTTPS_PORT_PRESETS, 'cfHttpsPortInput');
+
+const domainEls = {
+  userHost: $('userHostInput'),
+  adminHost: $('adminHostInput'),
+  orangeCloud: $('orangeCloudToggle'),
+  cdnFields: $('cdnFields'),
+  cdn: $('cdnSelect'),
+  cdnName: $('cdnNameInput'),
+  sslMode: $('sslModeSelect'),
+  httpPort: $('cfHttpPortInput'),
+  httpsPort: $('cfHttpsPortInput'),
+  realIpHeader: $('realIpHeaderSelect'),
+  cfOnly: $('cfOnlyToggle'),
+  userCertFields: $('userCertFields'),
+  userCertPem: $('userCertPem'),
+  userKeyPem: $('userKeyPem'),
+  adminOriginToggle: $('adminOriginToggle'),
+  adminOriginFields: $('adminOriginFields'),
+  adminCdn: $('adminCdnSelect'),
+  adminSslMode: $('adminSslModeSelect'),
+  adminHttpPort: $('adminCfHttpPortInput'),
+  adminHttpsPort: $('adminCfHttpsPortInput'),
+  adminRealIpHeader: $('adminRealIpHeaderSelect'),
+  adminCfOnly: $('adminCfOnlyToggle'),
+  adminCertFields: $('adminCertFields'),
+  adminCertPem: $('adminCertPem'),
+  adminKeyPem: $('adminKeyPem'),
+  pill: $('domainStatusPill'),
+  hint: $('orangeCloudHint'),
+  warnings: $('domainWarnings'),
+  result: $('domainApplyResult'),
+  preview: $('nginxPreview'),
+};
+
+function syncDomainVisibility() {
+  const cdnOn = domainEls.orangeCloud.checked;
+  domainEls.cdnFields.hidden = !cdnOn;
+  const ssl = domainEls.sslMode.value;
+  domainEls.userCertFields.hidden = !(cdnOn && ssl !== 'flexible');
+  domainEls.adminOriginFields.hidden = !domainEls.adminOriginToggle.checked;
+  const adminSsl = domainEls.adminSslMode.value;
+  domainEls.adminCertFields.hidden = !(domainEls.adminOriginToggle.checked && domainEls.adminCdn.value !== 'none' && adminSsl !== 'flexible');
+  domainEls.pill.textContent = cdnOn ? (domainEls.cdn.value === 'cloudflare' ? 'CF 小黄云' : '第三方 CDN') : '直连';
+  domainEls.hint.textContent = cdnOn
+    ? '开启 = 橙云代理，源站只接受 CDN 回源；按下方选择回源端口与加密规则'
+    : '关闭 = 直连源站，HTTP 80 → HTTPS 443（Let’s Encrypt）';
+}
+domainEls.orangeCloud?.addEventListener('change', syncDomainVisibility);
+domainEls.sslMode?.addEventListener('change', syncDomainVisibility);
+domainEls.cdn?.addEventListener('change', syncDomainVisibility);
+domainEls.adminOriginToggle?.addEventListener('change', syncDomainVisibility);
+domainEls.adminCdn?.addEventListener('change', syncDomainVisibility);
+domainEls.adminSslMode?.addEventListener('change', syncDomainVisibility);
+
+function adminOriginFromForm() {
+  return {
+    cdn: domainEls.adminCdn.value,
+    cdnName: domainEls.adminCdn.value === 'cloudflare' ? 'Cloudflare' : domainEls.adminCdn.value === 'custom' ? '第三方 CDN' : '',
+    sslMode: domainEls.adminCdn.value === 'none' ? 'auto' : domainEls.adminSslMode.value,
+    cfHttpPort: Number(domainEls.adminHttpPort.value) || 80,
+    cfHttpsPort: Number(domainEls.adminHttpsPort.value) || 443,
+    realIpHeader: domainEls.adminRealIpHeader.value,
+    cfOnly: domainEls.adminCfOnly.checked,
+  };
+}
+function collectDomainForm() {
+  const cdnOn = domainEls.orangeCloud.checked;
+  return {
+    mode: 'domain',
+    userHost: domainEls.userHost.value.trim().toLowerCase(),
+    adminHost: domainEls.adminHost.value.trim().toLowerCase(),
+    cdn: cdnOn ? domainEls.cdn.value : 'none',
+    cdnName: cdnOn ? (domainEls.cdnName.value.trim() || (domainEls.cdn.value === 'cloudflare' ? 'Cloudflare' : '第三方 CDN')) : '',
+    sslMode: cdnOn ? domainEls.sslMode.value : 'auto',
+    cfHttpPort: Number(domainEls.httpPort.value) || 80,
+    cfHttpsPort: Number(domainEls.httpsPort.value) || 443,
+    realIpHeader: domainEls.realIpHeader.value,
+    cfOnly: cdnOn && domainEls.cfOnly.checked,
+    adminOrigin: domainEls.adminOriginToggle.checked ? adminOriginFromForm() : null,
+  };
+}
+function collectCerts() {
+  const certs = {};
+  const uPem = domainEls.userCertPem.value.trim(), uKey = domainEls.userKeyPem.value.trim();
+  if (uPem || uKey) {
+    if (!uPem || !uKey) throw new Error('用户端证书需要 PEM 和私钥一起填写');
+    certs.user = { certPem: uPem, keyPem: uKey };
+  }
+  const aPem = domainEls.adminCertPem.value.trim(), aKey = domainEls.adminKeyPem.value.trim();
+  if (aPem || aKey) {
+    if (!aPem || !aKey) throw new Error('管理端证书需要 PEM 和私钥一起填写');
+    certs.admin = { certPem: aPem, keyPem: aKey };
+  }
+  return certs;
+}
+function renderDomainWarnings(warnings) {
+  const list = domainEls.warnings;
+  if (!warnings || warnings.length === 0) { list.hidden = true; list.innerHTML = ''; return; }
+  list.innerHTML = warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('');
+  list.hidden = false;
+}
+function renderDomainResult(result) {
+  const el = domainEls.result;
+  if (!result) { el.className = 'apply-result'; el.textContent = ''; return; }
+  const ok = Boolean(result.ok);
+  el.className = `apply-result ${ok ? 'ok' : 'err'}`;
+  el.textContent = ok
+    ? `已应用（${result.appliedAt || ''}）：用户端 ${result.urls?.userUrl || ''}${result.urls?.adminUrl ? ' · 管理端 ' + result.urls.adminUrl : ''}`
+    : `未生效（已回滚）：${result.error || '未知错误'}`;
+}
+function fillDomainForm(s, result) {
+  domainEls.userHost.value = s.userHost || '';
+  domainEls.adminHost.value = s.adminHost || '';
+  const cdnOn = s.cdn && s.cdn !== 'none';
+  domainEls.orangeCloud.checked = Boolean(cdnOn);
+  domainEls.cdn.value = s.cdn === 'custom' ? 'custom' : 'cloudflare';
+  domainEls.cdnName.value = s.cdnName || '';
+  domainEls.sslMode.value = ['flexible', 'full', 'strict'].includes(s.sslMode) ? s.sslMode : 'flexible';
+  domainEls.httpPort.value = s.cfHttpPort ?? 80;
+  domainEls.httpsPort.value = s.cfHttpsPort ?? 443;
+  domainEls.realIpHeader.value = s.realIpHeader || 'cf-connecting-ip';
+  domainEls.cfOnly.checked = Boolean(s.cfOnly);
+  const ao = s.adminOrigin;
+  domainEls.adminOriginToggle.checked = Boolean(ao);
+  if (ao) {
+    domainEls.adminCdn.value = ['none', 'cloudflare', 'custom'].includes(ao.cdn) ? ao.cdn : 'cloudflare';
+    domainEls.adminSslMode.value = ['flexible', 'full', 'strict'].includes(ao.sslMode) ? ao.sslMode : 'full';
+    domainEls.adminHttpPort.value = ao.cfHttpPort ?? 8081;
+    domainEls.adminHttpsPort.value = ao.cfHttpsPort ?? 8443;
+    domainEls.adminRealIpHeader.value = ao.realIpHeader || 'cf-connecting-ip';
+    domainEls.adminCfOnly.checked = Boolean(ao.cfOnly);
+  }
+  syncDomainVisibility();
+  renderDomainWarnings(null);
+  renderDomainResult(result);
+}
+async function loadDomain() {
+  if (DEMO) {
+    fillDomainForm(JSON.parse(JSON.stringify(DEMO_DOMAIN_DEFAULTS.settings)), null);
+    $('domainDemoNote').hidden = false;
+    return;
+  }
+  try {
+    const data = await api('/api/admin/domain');
+    fillDomainForm(data.settings, data.result || null);
+    $('domainDemoNote').hidden = true;
+  } catch (err) {
+    console.warn('域名配置加载失败', err);
+  }
+}
+function demoNginxPreview(s) {
+  const block = (host, port, tls) => [
+    `server {`,
+    `    listen ${port}${tls ? ' ssl' : ''};`,
+    `    server_name ${host || 'blog.example.com'};`,
+    tls ? `    ssl_certificate     /var/lib/blog/certs/…pem;\n    ssl_certificate_key /var/lib/blog/certs/….key;` : '',
+    `    location / { proxy_pass http://127.0.0.1:8080; }`,
+    `}`,
+  ].filter(Boolean).join('\n');
+  if (s.cdn === 'none') return `# 直连模式（Let's Encrypt）\n${block(s.userHost, 443, true)}\n\n# HTTP → HTTPS 跳转\nserver { listen 80; server_name ${s.userHost || 'blog.example.com'}; location / { return 301 https://$host$request_uri; } }`;
+  const https = s.sslMode !== 'flexible';
+  const lines = [`# CDN：${s.cdnName || s.cdn} · ${s.sslMode}`, block(s.userHost, https ? s.cfHttpsPort : s.cfHttpPort, https)];
+  if (s.adminHost) lines.push('', `# 管理端：${s.adminHost}`, block(s.adminHost, https ? (s.adminOrigin?.cfHttpsPort ?? s.cfHttpsPort) : (s.adminOrigin?.cfHttpPort ?? s.cfHttpPort), https));
+  return lines.join('\n');
+}
+
+$('domainSaveBtn')?.addEventListener('click', async () => {
+  if (DEMO) { showSnackbar('预览环境不能保存域名配置（需真实服务器）'); return; }
+  try {
+    const data = await api('/api/admin/domain', { method: 'PUT', body: collectDomainForm() });
+    renderDomainWarnings(data.warnings);
+    showSnackbar('域名配置已保存（尚未重载，点「应用更改」生效）');
+  } catch (err) {
+    showSnackbar(`保存失败：${err.message}`);
+  }
+});
+$('domainPreviewBtn')?.addEventListener('click', async () => {
+  const pre = domainEls.preview;
+  try {
+    const s = collectDomainForm();
+    if (DEMO) {
+      pre.textContent = demoNginxPreview(s);
+    } else {
+      const data = await api('/api/admin/domain/preview', { method: 'POST', body: s });
+      pre.textContent = data.nginx;
+      renderDomainWarnings(data.warnings);
+    }
+    pre.hidden = false;
+  } catch (err) {
+    showSnackbar(`预览失败：${err.message}`);
+  }
+});
+$('domainApplyBtn')?.addEventListener('click', async () => {
+  if (DEMO) { showSnackbar('预览环境不能应用域名配置（需真实服务器）'); return; }
+  let certs, body;
+  try {
+    certs = collectCerts();
+    body = { settings: collectDomainForm(), certs };
+  } catch (err) {
+    showSnackbar(err.message);
+    return;
+  }
+  const ok = await confirmDialog({
+    title: '应用域名更改',
+    message: '将写入 Nginx 配置并重载服务；任一步失败会整体回滚。期间站点可能短暂抖动。继续？',
+    confirmText: '应用并重载',
+  });
+  if (!ok) return;
+  domainEls.result.className = 'apply-result';
+  domainEls.result.textContent = '正在应用…';
+  domainEls.result.style.display = 'block';
+  try {
+    const data = await api('/api/admin/domain/apply', { method: 'POST', body });
+    renderDomainWarnings(data.warnings);
+    domainEls.result.className = 'apply-result ok';
+    domainEls.result.textContent = '已应用：配置已写入并完成 Nginx 重载。';
+    showSnackbar('域名配置已生效');
+  } catch (err) {
+    domainEls.result.className = 'apply-result err';
+    domainEls.result.textContent = `应用失败（已回滚）：${err.message}`;
+    showSnackbar('域名应用失败，已回滚');
+  }
+});
+
+/* ================================================================
+   首次设置向导
+   ================================================================ */
+const wizard = $('setupWizard');
+let wizardStep = 1;
+const WIZARD_MAX = 4;
+
+function syncWizard() {
+  document.querySelectorAll('.wizard-step').forEach((el) =>
+    el.classList.toggle('active', Number(el.dataset.step) === wizardStep));
+  document.querySelectorAll('#wizardDots li').forEach((li) => {
+    const n = Number(li.dataset.dot);
+    li.classList.toggle('active', n === wizardStep);
+    li.classList.toggle('done', n < wizardStep);
+  });
+  $('wizardBackBtn').disabled = wizardStep === 1;
+  $('wizardNextBtn').textContent = wizardStep === WIZARD_MAX ? '进入后台' : '下一步';
+  if (wizardStep === WIZARD_MAX) {
+    $('wizSummaryName').textContent = $('wizSiteName').value.trim() || '我的博客';
+    $('wizSummaryStorage').textContent = (document.querySelector('input[name="wizStorageMode"]:checked')?.value === 'telegram')
+      ? 'Telegram Bot（加密）' : '服务器本地磁盘';
+  }
+}
+function openWizard() {
+  wizardStep = 1;
+  syncWizard();
+  wizard.hidden = false;
+  document.body.style.overflow = 'hidden';
+  setTimeout(() => $('wizSiteName').focus(), 80);
+}
+function closeWizard() {
+  wizard.hidden = true;
+  document.body.style.overflow = '';
+}
+$('wizardBackBtn')?.addEventListener('click', () => { if (wizardStep > 1) { wizardStep -= 1; syncWizard(); } });
+$('wizardSkipBtn')?.addEventListener('click', closeWizard);
+$('wizardSkipFootBtn')?.addEventListener('click', closeWizard);
+$('rerunWizardBtn')?.addEventListener('click', openWizard);
+
+function wizardValidateStep() {
+  if (wizardStep === 1) {
+    const name = $('wizSiteName').value.trim();
+    if (!name) { showSnackbar('请输入站点名称'); $('wizSiteName').focus(); return false; }
+    return true;
+  }
+  if (wizardStep === 3) {
+    const mode = document.querySelector('input[name="wizStorageMode"]:checked')?.value;
+    if (mode === 'telegram') {
+      if (!$('wizTgToken').value.trim()) { showSnackbar('请填写 Bot Token，或先切换为本地磁盘'); $('wizTgToken').focus(); return false; }
+      if (!$('wizTgChat').value.trim()) { showSnackbar('请填写 Chat ID，或先切换为本地磁盘'); $('wizTgChat').focus(); return false; }
+    }
+    return true;
+  }
+  return true;
+}
+$('wizardNextBtn')?.addEventListener('click', async () => {
+  if (wizardStep < WIZARD_MAX) {
+    if (!wizardValidateStep()) return;
+    wizardStep += 1;
+    syncWizard();
+    return;
+  }
+  // 完成：写入设置（含 setup_completed）
+  const name = $('wizSiteName').value.trim() || '我的博客';
+  const mode = document.querySelector('input[name="wizStorageMode"]:checked')?.value || 'disk';
+  const body = { site_name: name, accent: accentDraft, storage_mode: mode, setup_completed: true };
+  if (mode === 'telegram') {
+    body.tg_bot_token = $('wizTgToken').value.trim();
+    body.tg_chat_id = $('wizTgChat').value.trim();
+  } else {
+    body.tg_chat_id = '';
+  }
+  try {
+    if (DEMO) {
+      saveDemoSettings(body);
+    } else {
+      await api('/api/admin/settings', { method: 'PUT', body });
+    }
+    $('siteNameInput').value = name;
+    document.querySelectorAll('[data-site-name]').forEach((el) => { el.textContent = name; });
+    document.title = `${name} · 管理后台`;
+    setStoragePill(mode);
+    syncStorageFields(mode);
+    closeWizard();
+    showSnackbar(`「${name}」设置完成，欢迎使用`);
+  } catch (err) {
+    showSnackbar(`保存失败：${err.message}`);
+  }
+});
+wizard?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON') {
+    e.preventDefault();
+    $('wizardNextBtn').click();
+  }
+});
+
+/* ================================================================
+   编辑器：图片上传（插入 Markdown）
+   ================================================================ */
+const imageFileInput = $('imageFileInput');
+const uploadProgress = $('uploadProgress');
+const uploadProgressBar = $('uploadProgressBar');
+
+function escapeMdAlt(s) {
+  return String(s).replace(/[\[\]]/g, '').replace(/\s+/g, ' ').trim() || '图片';
+}
+function insertMarkdownAtCursor(text) {
+  const el = fieldContent;
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? el.value.length;
+  el.setRangeText(text, start, end, 'end');
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  setDirty(true);
+  schedulePreview();
+  el.focus();
+}
+$('insertImageBtn')?.addEventListener('click', () => imageFileInput?.click());
+imageFileInput?.addEventListener('change', () => {
+  const file = imageFileInput.files?.[0];
+  if (!file) return;
+  if (file.size > 8 * 1024 * 1024) { showSnackbar('单张图片不能超过 8MB'); imageFileInput.value = ''; return; }
+  const alt = escapeMdAlt(file.name.replace(/\.[^.]+$/, ''));
+
+  if (DEMO) {
+    const reader = new FileReader();
+    reader.onload = () => insertMarkdownAtCursor(`![${alt}](${reader.result})`);
+    reader.onerror = () => showSnackbar('读取图片失败');
+    reader.readAsDataURL(file);
+    imageFileInput.value = '';
+    return;
+  }
+
+  const fd = new FormData();
+  fd.append('file', file);
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', `${API_BASE}/api/admin/uploads`);
+  xhr.withCredentials = true;
+  uploadProgress.hidden = false;
+  uploadProgressBar.style.width = '4%';
+  xhr.upload.addEventListener('progress', (e) => {
+    if (e.lengthComputable) uploadProgressBar.style.width = `${Math.max(6, Math.round((e.loaded / e.total) * 100))}%`;
+  });
+  xhr.addEventListener('load', () => {
+    uploadProgress.hidden = true;
+    let data = null;
+    try { data = JSON.parse(xhr.responseText); } catch { /* keep null */ }
+    if (xhr.status >= 200 && xhr.status < 300 && data?.url) {
+      insertMarkdownAtCursor(`![${alt}](${data.url})`);
+      showSnackbar('图片已插入（密文存储）');
+    } else {
+      showSnackbar(`上传失败：${data?.error || `HTTP ${xhr.status}`}`);
+    }
+  });
+  xhr.addEventListener('error', () => { uploadProgress.hidden = true; showSnackbar('上传失败：网络错误'); });
+  xhr.send(fd);
+  imageFileInput.value = '';
+});
+
+/* ================================================================
+   启动：设置加载 + 首次向导判定
+   ================================================================ */
+async function loadSiteAndAccent() {
+  try {
+    const s = DEMO
+      ? loadDemoSettings()
+      : await api('/api/admin/settings');
+    siteDraft = {
+      site_name: s.site_name,
+      storage_mode: s.storage_mode,
+      tg_bot_token_set: Boolean(s.tg_bot_token_set),
+      tg_chat_id: s.tg_chat_id || '',
+    };
+    $('siteNameInput').value = s.site_name || '';
+    $('tgChatIdInput').value = s.tg_chat_id || '';
+    if (s.tg_bot_token_set) $('tgTokenInput').placeholder = `已保存（${s.tg_bot_token_hint || '••••••'}）`;
+    const mode = s.storage_mode || 'disk';
+    document.querySelector(`input[name="storageMode"][value="${mode}"]`)?.click();
+    document.querySelector(`input[name="wizStorageMode"][value="${mode}"]`)?.click();
+    setStoragePill(mode);
+    syncStorageFields(mode);
+    setAccentDraft(s.accent || '#0B57D0', { applyLive: false });
+    applyAccentEverywhere(s.accent || '#0B57D0');
+    initSite(undefined, s.site_name);
+    document.title = `${s.site_name || '我的博客'} · 管理后台`;
+    // 向导输入与摘要初始化
+    $('wizSiteName').value = s.site_name || '';
+    $('wizTgChat').value = s.tg_chat_id || '';
+    return s;
+  } catch (err) {
+    console.warn('设置加载失败', err);
+    return null;
+  }
+}
+
+async function initSettingsWorkbench() {
+  const s = await loadSiteAndAccent();
+  await loadDomain();
+  if (s && s.setup_completed === false) openWizard();
+}
+
+// enterApp 完成后加载设置工作台（此文件按顺序求值，boot 在文件尾部执行）
+enterApp = async function () {
+  setAuth('in');
+  await refreshAll();
+  await initSettingsWorkbench();
+};

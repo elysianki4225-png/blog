@@ -7,12 +7,16 @@
 //!     shared/  两端共享的 CSS token 与 JS
 
 mod config;
+mod crypto;
 mod db;
+mod domain;
 mod error;
 mod markdown;
 mod models;
 mod routes;
+mod settings;
 mod state;
+mod storage;
 
 use axum::{routing::{get, post, put, delete}, Router};
 use config::Config;
@@ -42,13 +46,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let pool = db::connect_and_migrate(&cfg).await?;
     db::ensure_admin_password(&pool, &cfg).await?;
-    db::seed_demo_content(&pool).await?;
+
+    // 内容加密主密钥（固定、服务器驻留）
+    let secret_path = crypto::default_secret_path(&cfg.upload_dir);
+    let master_key = crypto::load_or_create_key(&secret_path)?;
+
+    // 站点缺省设置（meta）与 FTS5 虚表
+    settings::ensure_site_defaults(&pool, &cfg).await?;
+    let fts_ok = db::ensure_fts(&pool).await && cfg.fts_enabled;
+
+    // 老库迁移：明文正文 → 密文 BLOB（幂等）
+    db::migrate_legacy_plaintext(&pool, &master_key).await?;
+    // FTS 与正文不一致时自愈
+    let fts_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts_fts").fetch_one(&pool).await.unwrap_or(0);
+    let post_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts").fetch_one(&pool).await.unwrap_or(0);
+    if fts_ok && fts_count != post_count {
+        db::rebuild_fts(&pool, true, &master_key).await?;
+    }
+
+    db::seed_demo_content(&pool, &master_key).await?;
 
     let cfg = Arc::new(cfg);
     let state = AppState {
         pool,
         cfg: Arc::clone(&cfg),
         login_limiter: Arc::new(Mutex::new(LoginLimiter::default())),
+        content_key: master_key,
     };
 
     let bind: SocketAddr = cfg.bind;
@@ -72,6 +95,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/admin/preview", post(routes::admin::preview))
         .route("/api/admin/stats", get(routes::admin::stats))
         .route("/api/admin/password", post(routes::admin::change_password))
+        // 设置 / 存储 / 域名
+        .route("/api/admin/settings", get(routes::settings::admin_settings_get).put(routes::settings::admin_settings_put))
+        .route("/api/admin/settings/test-telegram", post(routes::settings::test_telegram))
+        .route("/api/admin/uploads", post(routes::settings::upload))
+        .route("/api/admin/domain", get(routes::settings::domain_get).put(routes::settings::domain_put))
+        .route("/api/admin/domain/preview", post(routes::settings::domain_preview))
+        .route("/api/admin/domain/apply", post(routes::settings::domain_apply))
+        // 公共媒体（解密流式返回）
+        .route("/api/media/{name}", get(routes::settings::media_get))
         .with_state(state);
 
     let app = Router::new()
