@@ -3,6 +3,10 @@
 use crate::{db, error::AppError, models::PostSummary};
 use sqlx::FromRow;
 
+/// 文章列表查询共用列（含 like_count；FTS 不在此处）。
+pub(crate) const COLS: &str = "p.id, p.slug, p.title, p.excerpt, p.published, p.view_count, p.like_count, p.created_at, p.updated_at, p.published_at";
+pub(crate) const PER_PAGE: i64 = 9;
+
 #[derive(FromRow)]
 pub struct PostRow {
     pub id: i64,

@@ -19,9 +19,8 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::auth::{clear_session_cookie, session_cookie, AdminSession};
-use super::common::{rows_to_summaries, PostRow};
+use super::common::{rows_to_summaries, PostRow, COLS};
 
-const COLS: &str = "p.id, p.slug, p.title, p.excerpt, p.published, p.view_count, p.like_count, p.created_at, p.updated_at, p.published_at";
 
 // ---------- 会话 ----------
 

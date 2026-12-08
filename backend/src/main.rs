@@ -79,15 +79,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let api = Router::new()
         // 公开
-        .route("/api/health", get(modules::public::health))
-        .route("/api/posts", get(modules::public::list_posts))
-        .route("/api/posts/{slug}", get(modules::public::get_post))
-        .route("/api/posts/{slug}/view", post(modules::public::view_post))
-        .route("/api/tags", get(modules::public::list_tags))
+        .route("/api/health", get(modules::meta::health))
+        .route("/api/posts", get(modules::posts::list_posts))
+        .route("/api/posts/{slug}", get(modules::posts::get_post))
+        .route("/api/posts/{slug}/view", post(modules::posts::view_post))
+        .route("/api/tags", get(modules::meta::list_tags))
         .route("/api/posts/{slug}/like", get(modules::likes::get_like).post(modules::likes::toggle_like))
-        .route("/api/categories", get(modules::public::list_categories))
-        .route("/api/archive", get(modules::public::archive))
-        .route("/rss.xml", get(modules::public::rss))
+        .route("/api/categories", get(modules::meta::list_categories))
+        .route("/api/archive", get(modules::meta::archive))
+        .route("/rss.xml", get(modules::posts::rss))
         // 管理端会话
         .route("/api/admin/login", post(modules::admin::login))
         .route("/api/admin/logout", post(modules::admin::logout))
