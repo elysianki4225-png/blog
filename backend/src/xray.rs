@@ -208,7 +208,8 @@ fn parse_vmess(uri: &str) -> Result<(Value, String), AppError> {
     let network = v.get("net").and_then(Value::as_str).unwrap_or("tcp").to_ascii_lowercase();
     let tls = v.get("tls").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
     let sni = v.get("sni").or_else(|| v.get("host")).and_then(Value::as_str).unwrap_or(&host).to_string();
-    let path = v.get("path").and_then(Value::as_str).unwrap_or("/").to_string();
+    let path_raw = v.get("path").and_then(Value::as_str).unwrap_or("/").to_string();
+    let path = if path_raw.is_empty() { "/".to_string() } else { path_raw };
     let header_host = v.get("host").and_then(Value::as_str).unwrap_or(&host).to_string();
     let remark = v.get("ps").and_then(Value::as_str).unwrap_or("").to_string();
 
@@ -225,7 +226,7 @@ fn parse_vmess(uri: &str) -> Result<(Value, String), AppError> {
     });
     match stream["network"].as_str().unwrap_or("tcp") {
         "ws" | "http" => {
-            stream["wsSettings"] = json!({ "path": if path.is_empty() { "/" } else { path }, "host": header_host });
+            stream["wsSettings"] = json!({ "path": path, "host": header_host });
         }
         "grpc" => {
             stream["grpcSettings"] = json!({ "serviceName": path });
@@ -300,8 +301,7 @@ pub async fn run_helper(
     let state_dir = state_dir(cfg);
     std::fs::create_dir_all(&state_dir).map_err(AppError::internal)?;
     let request_path = state_dir.join("xray-request.json");
-    let request = payload.clone();
-    let pretty = serde_json::to_string_pretty(&request).map_err(AppError::internal)?;
+    let pretty = serde_json::to_string_pretty(&payload).map_err(AppError::internal)?;
     crate::modules::domain::write_private(&request_path, &pretty, 0o600)
         .map_err(|e| AppError::Internal(e.to_string()))?;
 
