@@ -11,13 +11,14 @@ pub struct PostRow {
     pub excerpt: String,
     pub published: i64,
     pub view_count: i64,
+    pub like_count: i64,
     pub created_at: String,
     pub updated_at: String,
     pub published_at: Option<String>,
 }
 
 impl PostRow {
-    pub fn into_summary(self, tags: Vec<String>) -> PostSummary {
+    pub fn into_summary(self, tags: Vec<String>, category: Option<String>) -> PostSummary {
         PostSummary {
             id: self.id,
             slug: self.slug,
@@ -26,25 +27,29 @@ impl PostRow {
             tags,
             published: self.published != 0,
             view_count: self.view_count,
+            like_count: self.like_count,
             created_at: self.created_at,
             updated_at: self.updated_at,
             published_at: self.published_at,
+            category,
         }
     }
 }
 
-/// 把一组行连同标签映射成摘要列表（一次批量标签查询）。
+/// 把一组行连同标签/分类映射成摘要列表（批量查询，无 N+1）。
 pub async fn rows_to_summaries(
     pool: &sqlx::SqlitePool,
     rows: Vec<PostRow>,
 ) -> Result<Vec<PostSummary>, AppError> {
     let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let mut tag_map = db::tags_of_many(pool, &ids).await?;
+    let mut cat_map = db::categories_of_many(pool, &ids).await.unwrap_or_default();
     Ok(rows
         .into_iter()
         .map(|r| {
             let tags = tag_map.remove(&r.id).unwrap_or_default();
-            r.into_summary(tags)
+            let category = cat_map.remove(&r.id);
+            r.into_summary(tags, category)
         })
         .collect())
 }

@@ -10,6 +10,7 @@ mod config;
 mod crypto;
 mod db;
 mod domain;
+mod effects;
 mod error;
 mod markdown;
 mod models;
@@ -83,6 +84,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/posts/{slug}", get(routes::public::get_post))
         .route("/api/posts/{slug}/view", post(routes::public::view_post))
         .route("/api/tags", get(routes::public::list_tags))
+        .route("/api/posts/{slug}/like", get(routes::likes::get_like).post(routes::likes::toggle_like))
+        .route("/api/categories", get(routes::public::list_categories))
+        .route("/api/archive", get(routes::public::archive))
         .route("/rss.xml", get(routes::public::rss))
         // 管理端会话
         .route("/api/admin/login", post(routes::admin::login))
@@ -94,10 +98,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/admin/posts/{id}/toggle-publish", post(routes::admin::toggle_publish))
         .route("/api/admin/preview", post(routes::admin::preview))
         .route("/api/admin/stats", get(routes::admin::stats))
+        .route("/api/admin/categories", get(routes::admin::list_categories_admin).post(routes::admin::create_category))
+        .route("/api/admin/categories/{id}", axum::routing::put(routes::admin::rename_category).delete(routes::admin::delete_category))
         .route("/api/admin/password", post(routes::admin::change_password))
         // 设置 / 存储 / 域名
         .route("/api/admin/settings", get(routes::settings::admin_settings_get).put(routes::settings::admin_settings_put))
         .route("/api/admin/settings/test-telegram", post(routes::settings::test_telegram))
+        .route("/api/admin/storage/stats", get(routes::migrate::storage_stats))
+        .route("/api/admin/storage/jobs", get(routes::migrate::list_jobs))
+        .route("/api/admin/storage/migrate", post(routes::migrate::start_migrate))
         .route("/api/admin/uploads", post(routes::settings::upload))
         .route("/api/admin/domain", get(routes::settings::domain_get).put(routes::settings::domain_put))
         .route("/api/admin/domain/preview", post(routes::settings::domain_preview))

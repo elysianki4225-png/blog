@@ -3,5 +3,7 @@
 pub mod admin;
 pub mod auth;
 pub mod common;
+pub mod likes;
+pub mod migrate;
 pub mod public;
 pub mod settings;

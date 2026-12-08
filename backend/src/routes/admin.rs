@@ -1,7 +1,7 @@
 //! 管理端 API：登录/会话、文章 CRUD、Markdown 预览、统计、修改密码。
 
 use crate::{
-    crypto, db,
+    crypto, db, effects,
     error::AppError,
     markdown::render_markdown,
     models::{AdminListParams, AdminStats, LoginInput, PasswordInput, PostInput, PreviewInput},
@@ -15,12 +15,13 @@ use axum::{
     response::IntoResponse,
     Json,
 };
+use serde::Deserialize;
 use serde_json::json;
 
 use super::auth::{clear_session_cookie, session_cookie, AdminSession};
 use super::common::{rows_to_summaries, PostRow};
 
-const COLS: &str = "p.id, p.slug, p.title, p.excerpt, p.published, p.view_count, p.created_at, p.updated_at, p.published_at";
+const COLS: &str = "p.id, p.slug, p.title, p.excerpt, p.published, p.view_count, p.like_count, p.created_at, p.updated_at, p.published_at";
 
 // ---------- 会话 ----------
 
@@ -182,10 +183,15 @@ pub async fn create_post(
     let post_key = db::post_key(&state.content_key);
     let cipher = crypto::encrypt_str(&post_key, &input.content_md)?;
 
+    let category_id = resolve_category_id(&state.pool, input.category.as_deref()).await?;
+    let effect_preset = effects::validate_preset(input.effect_preset.as_deref())?;
+    let effect_css = effects::scope_css(input.effect_css.as_deref())?;
+    let effect_js = effects::validate_js(input.effect_js.as_deref())?;
+
     let mut tx = state.pool.begin().await?;
     let result = sqlx::query(
-        "INSERT INTO posts (slug, title, excerpt, content_cipher, published, published_at)
-         VALUES (?, ?, ?, ?, ?, CASE WHEN ? THEN datetime('now') ELSE NULL END)",
+        "INSERT INTO posts (slug, title, excerpt, content_cipher, published, published_at, category_id, effect_preset, effect_css, effect_js)
+         VALUES (?, ?, ?, ?, ?, CASE WHEN ? THEN datetime('now') ELSE NULL END, ?, ?, ?, ?)",
     )
     .bind(&slug)
     .bind(&title)
@@ -193,6 +199,10 @@ pub async fn create_post(
     .bind(&cipher)
     .bind(input.published as i64)
     .bind(input.published as i64)
+    .bind(category_id)
+    .bind(&effect_preset)
+    .bind(&effect_css)
+    .bind(&effect_js)
     .execute(&mut *tx)
     .await;
 
@@ -233,6 +243,14 @@ pub async fn update_post(
         None => old_slug,
     };
     let tags = normalize_tags(input.tags);
+    let category_id = if input.category.is_some() {
+        Some(resolve_category_id(&state.pool, input.category.as_deref()).await?)
+    } else {
+        None
+    };
+    let effect_preset = effects::validate_preset(input.effect_preset.as_deref())?;
+    let effect_css = effects::scope_css(input.effect_css.as_deref())?;
+    let effect_js = effects::validate_js(input.effect_js.as_deref())?;
     let post_key = db::post_key(&state.content_key);
     let cipher = crypto::encrypt_str(&post_key, &input.content_md)?;
     let publish_now = input.published && old_published == 0;
@@ -242,7 +260,8 @@ pub async fn update_post(
         "UPDATE posts SET
             slug = ?, title = ?, excerpt = ?, content_cipher = ?,
             published = ?, updated_at = datetime('now'),
-            published_at = CASE WHEN ? THEN datetime('now') ELSE published_at END
+            published_at = CASE WHEN ? THEN datetime('now') ELSE published_at END,
+            effect_preset = ?, effect_css = ?, effect_js = ?
          WHERE id = ?",
     )
     .bind(&slug)
@@ -251,10 +270,20 @@ pub async fn update_post(
     .bind(&cipher)
     .bind(input.published as i64)
     .bind(publish_now as i64)
+    .bind(&effect_preset)
+    .bind(&effect_css)
+    .bind(&effect_js)
     .bind(id)
     .execute(&mut *tx)
     .await
     .map_err(map_slug_conflict)?;
+    if input.category.is_some() {
+        sqlx::query("UPDATE posts SET category_id = ? WHERE id = ?")
+            .bind(category_id.flatten())
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
 
     sqlx::query("DELETE FROM post_tags WHERE post_id = ?")
         .bind(id)
@@ -335,6 +364,10 @@ pub async fn stats(
     let tag_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tags")
         .fetch_one(&state.pool)
         .await?;
+    let total_likes: i64 =
+        sqlx::query_scalar("SELECT COALESCE(SUM(like_count), 0) FROM posts")
+            .fetch_one(&state.pool)
+            .await?;
     let sql = format!(
         "SELECT {COLS} FROM posts p ORDER BY p.updated_at DESC, p.id DESC LIMIT 5"
     );
@@ -348,6 +381,7 @@ pub async fn stats(
         published,
         drafts: total - published,
         total_views,
+        total_likes,
         tag_count,
         recent,
     }))
@@ -424,13 +458,18 @@ pub async fn get_post_admin(
         .await?;
     let row = row.ok_or(AppError::NotFound)?;
     let tags = db::tags_of(&state.pool, row.id).await?;
+    let category = db::category_of(&state.pool, row.id).await?;
     let content_md = read_post_body(&state, row.id).await;
     let content_html = render_markdown(&content_md);
-    let summary = row.into_summary(tags);
+    let summary = row.into_summary(tags, category);
+    let (effect_preset, effect_css, effect_js) = db::effects_of(&state.pool, id).await.unwrap_or_default();
     Ok(Json(crate::models::PostFull {
         summary,
         content_md,
         content_html,
+        effect_preset,
+        effect_css,
+        effect_js,
     }))
 }
 
@@ -450,6 +489,18 @@ async fn read_post_body(state: &AppState, post_id: i64) -> String {
 }
 
 // ---------- 内部辅助 ----------
+
+/// 解析分类输入：None = 未提供；Some("") = 清空；Some(name) = 取或建分类。
+async fn resolve_category_id(
+    pool: &sqlx::SqlitePool,
+    input: Option<&str>,
+) -> Result<Option<i64>, AppError> {
+    match input.map(str::trim) {
+        None => Ok(None),
+        Some("") => Ok(None),
+        Some(name) => Ok(Some(db::category_id_by_name(pool, name).await?)),
+    }
+}
 
 fn normalize_tags(tags: Vec<String>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
@@ -541,4 +592,88 @@ async fn sync_tags(
             .await?;
     }
     Ok(())
+}
+
+// ========== 分类管理（单分类；名称唯一，slug 稳定） ==========
+
+#[derive(Deserialize)]
+pub struct CategoryInput {
+    pub name: String,
+}
+
+/// GET /api/admin/categories
+pub async fn list_categories_admin(
+    State(state): State<AppState>,
+    _session: AdminSession,
+) -> Result<impl IntoResponse, AppError> {
+    let rows: Vec<(i64, String, String, i64, String)> = sqlx::query_as(
+        "SELECT c.id, c.name, c.slug, COUNT(p.id) AS n, c.created_at
+         FROM categories c LEFT JOIN posts p ON p.category_id = c.id
+         GROUP BY c.id ORDER BY n DESC, c.name",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(serde_json::json!({
+        "categories": rows.into_iter().map(|(id, name, slug, count, created_at)| serde_json::json!({
+            "id": id, "name": name, "slug": slug, "count": count, "created_at": created_at,
+        })).collect::<Vec<_>>(),
+    })))
+}
+
+/// POST /api/admin/categories —— 创建（名称唯一；slug 自动生成且稳定）
+pub async fn create_category(
+    State(state): State<AppState>,
+    _session: AdminSession,
+    Json(input): Json<CategoryInput>,
+) -> Result<impl IntoResponse, AppError> {
+    let name = input.name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 64 {
+        return Err(AppError::BadRequest("分类名不能为空且不超过 64 字符".into()));
+    }
+    let id = db::category_id_by_name(&state.pool, &name).await?;
+    Ok(Json(serde_json::json!({ "ok": true, "id": id })))
+}
+
+/// PUT /api/admin/categories/{id} —— 重命名（slug 保持不变，URL 不失效）
+pub async fn rename_category(
+    State(state): State<AppState>,
+    _session: AdminSession,
+    Path(id): Path<i64>,
+    Json(input): Json<CategoryInput>,
+) -> Result<impl IntoResponse, AppError> {
+    let name = input.name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 64 {
+        return Err(AppError::BadRequest("分类名不能为空且不超过 64 字符".into()));
+    }
+    let result = sqlx::query("UPDATE categories SET name = ? WHERE id = ?")
+        .bind(&name)
+        .bind(id)
+        .execute(&state.pool)
+        .await
+        .map_err(|e| match &e {
+            sqlx::Error::Database(db_err) if db_err.is_unique_violation() => {
+                AppError::Conflict("同名分类已存在".into())
+            }
+            _ => AppError::Sqlx(e),
+        })?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+/// DELETE /api/admin/categories/{id} —— 删除分类；文章保留并变为未分类（ON DELETE SET NULL）
+pub async fn delete_category(
+    State(state): State<AppState>,
+    _session: AdminSession,
+    Path(id): Path<i64>,
+) -> Result<impl IntoResponse, AppError> {
+    let result = sqlx::query("DELETE FROM categories WHERE id = ?")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(Json(serde_json::json!({ "ok": true })))
 }

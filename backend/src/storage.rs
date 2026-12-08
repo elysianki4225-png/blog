@@ -49,9 +49,9 @@ pub fn post_key(master: &[u8; crypto::KEY_LEN]) -> [u8; crypto::KEY_LEN] {
 }
 
 fn upload_root(cfg: &Config) -> PathBuf { PathBuf::from(&cfg.upload_dir) }
-fn cache_dir(cfg: &Config) -> PathBuf { PathBuf::from(&cfg.upload_dir).join("cache") }
-fn cache_file(cfg: &Config, sha: &str) -> PathBuf { cache_dir(cfg).join(format!("{sha}.bin")) }
-fn disk_file(cfg: &Config, sha: &str) -> PathBuf { upload_root(cfg).join(format!("{sha}.bin")) }
+pub(crate) fn cache_dir(cfg: &Config) -> PathBuf { PathBuf::from(&cfg.upload_dir).join("cache") }
+pub(crate) fn cache_file(cfg: &Config, sha: &str) -> PathBuf { cache_dir(cfg).join(format!("{sha}.bin")) }
+pub(crate) fn disk_file(cfg: &Config, sha: &str) -> PathBuf { upload_root(cfg).join(format!("{sha}.bin")) }
 
 pub fn append_journal(cfg: &Config, line: &Value) {
     let path = upload_root(cfg)
@@ -67,7 +67,7 @@ pub fn append_journal(cfg: &Config, line: &Value) {
         .and_then(|mut f| f.write_all(entry.as_bytes()));
 }
 
-async fn tg_api(token: &str, method: &str, form: Option<reqwest::multipart::Form>, params: Option<Vec<(&str, String)>>) -> Result<Value, AppError> {
+pub(crate) async fn tg_api(token: &str, method: &str, form: Option<reqwest::multipart::Form>, params: Option<Vec<(&str, String)>>) -> Result<Value, AppError> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(60))
         .build()
@@ -108,7 +108,7 @@ pub async fn tg_probe(token: &str, chat_id: &str) -> Result<(String, String), Ap
 }
 
 /// sendDocument 上传密文到 TG；返回 (file_id, message_id)。
-async fn tg_send_document(token: &str, chat_id: &str, filename: &str, bytes: Vec<u8>, caption: &str) -> Result<(String, i64), AppError> {
+pub(crate) async fn tg_send_document(token: &str, chat_id: &str, filename: &str, bytes: Vec<u8>, caption: &str) -> Result<(String, i64), AppError> {
     let part = reqwest::multipart::Part::bytes(bytes).file_name(filename.to_string());
     let form = reqwest::multipart::Form::new()
         .text("chat_id", chat_id.to_string())
@@ -122,7 +122,7 @@ async fn tg_send_document(token: &str, chat_id: &str, filename: &str, bytes: Vec
 }
 
 /// getFile 回源下载（file_id → 密文 bytes）。
-async fn tg_download(token: &str, file_id: &str) -> Result<Vec<u8>, AppError> {
+pub(crate) async fn tg_download(token: &str, file_id: &str) -> Result<Vec<u8>, AppError> {
     let file = tg_api(token, "getFile", None, Some(vec![("file_id", file_id.to_string())])).await?;
     let file_path = file.get("file_path").and_then(Value::as_str).ok_or_else(|| AppError::internal("telegram getFile 响应缺少 file_path"))?;
     let url = format!("https://api.telegram.org/file/bot{token}/{file_path}");

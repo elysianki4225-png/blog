@@ -12,9 +12,14 @@ pub struct PostSummary {
     pub tags: Vec<String>,
     pub published: bool,
     pub view_count: i64,
+    #[serde(default)]
+    pub like_count: i64,
     pub created_at: String,
     pub updated_at: String,
     pub published_at: Option<String>,
+    /// 文章所属分类名（单分类；可能为空）。
+    #[serde(default)]
+    pub category: Option<String>,
 }
 
 /// 文章完整内容（详情用）。
@@ -24,6 +29,10 @@ pub struct PostFull {
     pub summary: PostSummary,
     pub content_md: String,
     pub content_html: String,
+    /// 特效：预设 key（空 = 未启用）；自定义 CSS（已加 .post-scope 前缀）；自定义 JS（iframe 沙箱执行）。
+    pub effect_preset: String,
+    pub effect_css: String,
+    pub effect_js: String,
 }
 
 /// GET /api/posts 响应。
@@ -31,8 +40,12 @@ pub struct PostFull {
 pub struct PostListResponse {
     pub posts: Vec<PostSummary>,
     pub total: i64,
+    /// 兼容旧前端的页码（keyset 模式下恒为 1，使用 next_cursor 翻页）。
     pub page: i64,
     pub per_page: i64,
+    /// 下一页游标（keyset）；为空表示到底。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 /// 列表查询参数。
@@ -41,6 +54,16 @@ pub struct ListParams {
     pub q: Option<String>,
     pub tag: Option<String>,
     pub page: Option<i64>,
+    /// latest（默认）| oldest | hot
+    pub sort: Option<String>,
+    /// keyset 游标（不透明字符串），与 page 二选一；有 cursor 时忽略 page。
+    pub cursor: Option<String>,
+    /// 分类 slug 过滤
+    pub category: Option<String>,
+    /// 按月归档过滤：YYYY-MM
+    pub month: Option<String>,
+    /// 每页条数（默认 9，最大 30）
+    pub per_page: Option<i64>,
 }
 
 /// 创建 / 更新文章请求体。
@@ -57,6 +80,18 @@ pub struct PostInput {
     pub tags: Vec<String>,
     #[serde(default)]
     pub published: bool,
+    /// 分类名（留空 = 不设置分类；不存在则自动按名创建）。
+    #[serde(default)]
+    pub category: Option<String>,
+    /// 特效预设 key：空/none = 不启用；见 effects::PRESETS。
+    #[serde(default)]
+    pub effect_preset: Option<String>,
+    /// 自定义 CSS（服务端校验 + .post-scope 前缀化后入库）。
+    #[serde(default)]
+    pub effect_css: Option<String>,
+    /// 自定义 JS（iframe sandbox=allow-scripts + CSP default-src 'none' 中执行）。
+    #[serde(default)]
+    pub effect_js: Option<String>,
 }
 
 /// 登录请求体。
@@ -85,6 +120,7 @@ pub struct AdminStats {
     pub published: i64,
     pub drafts: i64,
     pub total_views: i64,
+    pub total_likes: i64,
     pub tag_count: i64,
     pub recent: Vec<PostSummary>,
 }
