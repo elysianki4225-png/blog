@@ -112,6 +112,7 @@
           <div class="card stat-card"><span class="stat-icon stat-icon-2"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg></span><div><strong class="stat-number" id="statPublished">–</strong><span class="stat-label">已发布</span></div></div>
           <div class="card stat-card"><span class="stat-icon stat-icon-3"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L10 16l-4 1 1-4z"/></svg></span><div><strong class="stat-number" id="statDrafts">–</strong><span class="stat-label">草稿</span></div></div>
           <div class="card stat-card"><span class="stat-icon stat-icon-4"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><div><strong class="stat-number" id="statViews">–</strong><span class="stat-label">总浏览量</span></div></div>
+          <div class="card stat-card"><span class="stat-icon stat-icon-5"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.7-10-9.3C.5 8.4 3 5 6.6 5c2.3 0 3.9 1.3 5.4 3.2C13.5 6.3 15.1 5 17.4 5 21 5 23.5 8.4 22 11.7 19.5 16.3 12 21 12 21z"/></svg></span><div><strong class="stat-number" id="statLikes">–</strong><span class="stat-label">总点赞</span></div></div>
         </div>
 
         <div class="card panel">
@@ -178,10 +179,57 @@
                 <input class="field-input" id="fieldTags" placeholder="部署, Cloudflare, Rust" aria-label="标签" />
               </label>
             </div>
+            <div class="editor-meta-row">
+              <label class="field">
+                <span class="field-label">分类（不存在的分类名会自动创建）</span>
+                <input class="field-input" id="fieldCategory" list="categoryOptions" placeholder="例如：设计随笔、部署运维" aria-label="分类" autocomplete="off" />
+                <datalist id="categoryOptions"></datalist>
+              </label>
+              <label class="field">
+                <span class="field-label">文章特效预设</span>
+                <select class="field-input" id="fieldEffectPreset" aria-label="文章特效预设">
+                  <option value="">无特效</option>
+                  <option value="sakura">落樱 · 飘落花瓣</option>
+                  <option value="fireworks">烟花 · 夜空绽放</option>
+                  <option value="confetti">彩带 · 纸屑纷飞</option>
+                  <option value="stars">星空 · 顶部闪烁</option>
+                  <option value="matrix">数字雨 · Matrix</option>
+                  <option value="fireflies">萤火虫 · 幽光浮动</option>
+                  <option value="neon">霓虹边框 · 呼吸灯</option>
+                  <option value="ribbon">角标绶带 · 右上角彩带</option>
+                </select>
+              </label>
+            </div>
             <label class="field">
               <span class="field-label">摘要（列表卡片与 SEO 描述）</span>
               <input class="field-input" id="fieldExcerpt" maxlength="200" placeholder="一句话概括这篇文章" aria-label="摘要" />
             </label>
+            <details class="effects-details" id="effectDetails">
+              <summary>文章特效写法说明（自定义 CSS / JS，严格沙箱隔离）</summary>
+              <div class="effects-body">
+                <label class="field">
+                  <span class="field-label">自定义 CSS <em class="req-optional">可选</em>（自动以 <code>.post-scope</code> 前缀限定到正文容器）</span>
+                  <textarea class="field-textarea mono code-input" id="fieldEffectCss" placeholder=".prose h2 { letter-spacing: .04em; }
+.prose strong { color: var(--md-primary); }
+.prose blockquote { border-left: 3px solid var(--md-primary); }" aria-label="自定义 CSS" spellcheck="false" rows="4"></textarea>
+                </label>
+                <label class="field">
+                  <span class="field-label">自定义 JavaScript <em class="req-optional">可选</em>（iframe <code>sandbox=&quot;allow-scripts&quot;</code> + CSP <code>default-src 'none'</code>：拿不到父页 DOM / Cookie / 网络）</span>
+                  <textarea class="field-textarea mono code-input" id="fieldEffectJs" placeholder="// 在空 canvas 上画 —— 容器已铺满正文区域&#10;const c = document.createElement('canvas');&#10;document.body.appendChild(c);&#10;const ctx = c.getContext('2d');&#10;// …你的动画逻辑…" aria-label="自定义 JavaScript" spellcheck="false" rows="5"></textarea>
+                </label>
+                <div class="effects-docs">
+                  <p class="effects-docs-title">隔离与写法约定</p>
+                  <ul>
+                    <li><strong>预设</strong>：画布覆盖层（<code>pointer-events: none</code>，不挡点击）内置实现，无需写代码；预设与自定义可叠加。</li>
+                    <li><strong>自定义 CSS</strong>：发布时逐选择器加 <code>.post-scope</code> 前缀，只作用于正文。禁止 <code>@import</code>、外部 <code>url()</code>（仅允许 <code>data:image/…</code> 与 <code>#片段</code>）、<code>position: fixed</code>、<code>z-index &gt; 30</code>、<code>@font-face</code>；<code>@media</code> / <code>@support</code> / <code>@keyframes</code> 支持。</li>
+                    <li><strong>自定义 JS</strong>：代码原样进入 <code>srcdoc</code> iframe 执行（独立不透明源）：无法读取父页面 DOM / Cookie / localStorage / IndexedDB，且 CSP 禁止一切网络请求（fetch / XHR / WebSocket / 图片外链全被拦）。容器为正文区域全尺寸覆盖层。</li>
+                    <li><strong>不会影响</strong>：列表页、侧边栏、其它文章、后台 —— 特效只在本篇文章详情页生效。</li>
+                    <li>预览：保存草稿后进前台文章页验收；JS 报错只影响 iframe 内部，控制台可见。</li>
+                    <li>长度上限：CSS / JS 各 16 KB；预设可选：<code>sakura fireworks confetti stars matrix fireflies neon ribbon</code>。</li>
+                  </ul>
+                </div>
+              </div>
+            </details>
             <div class="editor-panes">
               <div class="pane pane-edit" id="paneEdit">
                 <div class="editor-toolbar" id="editorToolbar">
@@ -286,6 +334,37 @@
               <p class="hint muted small">密钥固定驻留服务器 <code>/var/lib/blog/secret.key</code>（不可改、不出服务器）；TG 中只有密文。频道需先把 bot 设为管理员；私聊需用户先给 bot 发 <code>/start</code>。</p>
             </div>
             <div class="settings-actions"><button class="btn btn-filled" type="button" id="storageSaveBtn">保存存储设置</button></div>
+          </div>
+
+          <!-- ── 数据迁移（磁盘 ↔ Telegram） ── -->
+          <div class="card panel settings-card settings-card-wide" id="migrationCard">
+            <div class="panel-head"><h2>数据迁移</h2><span class="status-pill" id="migrationPill">磁盘</span></div>
+            <p class="muted small tight">默认所有密文存本地磁盘；Telegram 需手动开启（存储设置里选「Telegram」）。这里负责<strong>双向搬迁</strong>：先写新 → 校验（<code>getFile</code> 或解密验 sha256）→ 翻转存储位置 → 删旧；可断点续跑、幂等。<strong>所有 TG 读取都经本服务器代理，不暴露 TG 地址。</strong>文章密文始终在 SQLite，TG 只是镜像备份。</p>
+            <div class="migration-stats" id="migrationStats" aria-live="polite">
+              <div class="migration-stat"><strong id="statDiskMedia">–</strong><span>磁盘媒体</span></div>
+              <div class="migration-stat"><strong id="statTgMedia">–</strong><span>TG 媒体</span></div>
+              <div class="migration-stat"><strong id="statPostMirror">–</strong><span>文章已镜像</span></div>
+              <div class="migration-stat"><strong id="statCache">–</strong><span>TG 缓存</span></div>
+            </div>
+            <div class="migration-actions">
+              <button class="btn btn-outlined" type="button" id="migrateToTgBtn">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></svg>
+                媒体：磁盘 → Telegram
+              </button>
+              <button class="btn btn-outlined" type="button" id="migrateToDiskBtn">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M7 14l5-5 5 5"/><path d="M4 3h16"/></svg>
+                媒体：Telegram → 磁盘
+              </button>
+              <button class="btn btn-outlined" type="button" id="mirrorPostsBtn">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4M12 2v13"/></svg>
+                文章密文镜像补齐 → Telegram
+              </button>
+            </div>
+            <div class="migration-progress" id="migrationProgress" hidden>
+              <div class="migration-bar"><span class="migration-bar-fill" id="migrationBarFill"></span></div>
+              <p class="muted small" id="migrationStatusText"></p>
+            </div>
+            <ul class="migration-jobs" id="migrationJobs"></ul>
           </div>
 
           <!-- ── 域名与 CDN（Android 风格双滑动开关） ── -->
@@ -589,7 +668,7 @@
     </div>
   </div>
 
-  <script type="module" src="./assets/admin.js"></script>
+  <script type="module" src="./assets/main.js"></script>
 
 </body>
 </html>

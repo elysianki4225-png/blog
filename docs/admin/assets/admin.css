@@ -373,3 +373,82 @@ body[data-auth="out"] .admin-shell { display: none; }
 .wizard-summary li { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
 .wizard-summary li > span { color: var(--md-on-surface-variant); font-size: 11px; letter-spacing: .05em; }
 .wizard-summary .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--md-primary); margin-right: 6px; vertical-align: -1px; }
+
+/* ============ v0.3：数据迁移卡片 ============ */
+.migration-stats {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+  margin: 12px 0 14px;
+}
+@media (max-width: 720px) { .migration-stats { grid-template-columns: repeat(2, 1fr); } }
+.migration-stat {
+  border: 1px solid var(--glass-border); border-radius: var(--shape-m);
+  padding: 10px 12px; background: var(--md-surface-container);
+}
+.migration-stat strong { display: block; font-size: 20px; font-family: var(--font-mono); color: var(--md-on-surface); }
+.migration-stat span { font-size: 11px; color: var(--md-on-surface-variant); }
+.migration-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.migration-actions .btn { display: inline-flex; align-items: center; gap: 8px; }
+.migration-progress { margin-top: 12px; }
+.migration-bar {
+  height: 8px; border-radius: 999px; overflow: hidden;
+  background: var(--md-surface-container-highest);
+}
+.migration-bar-fill {
+  display: block; height: 100%; width: 0%;
+  background: linear-gradient(90deg, var(--md-primary), color-mix(in srgb, var(--md-primary) 55%, #9b59b6));
+  transition: width .4s var(--ease-emphasized);
+}
+.migration-jobs { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.migration-job {
+  display: flex; align-items: center; gap: 12px; font-size: 12px;
+  border: 1px solid var(--glass-border); border-radius: var(--shape-m);
+  padding: 7px 12px; background: var(--md-surface-container-low);
+}
+.migration-job-kind { font-weight: 600; color: var(--md-on-surface); }
+.migration-job-status { font-family: var(--font-mono); font-size: 11px; }
+.migration-job-status.ok { color: #188038; }
+.migration-job-status.err { color: #d93025; }
+.migration-job-status.run { color: var(--md-primary); }
+.migration-job-error {
+  font-size: 11px; color: #d93025; max-width: 320px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ============ v0.3：特效编辑器 ============ */
+.effects-details {
+  border: 1px solid var(--glass-border); border-radius: var(--shape-m);
+  background: var(--md-surface-container-low);
+}
+.effects-details > summary {
+  cursor: pointer; list-style: none; padding: 11px 14px;
+  font-size: 12.5px; font-weight: 600; color: var(--md-on-surface-variant);
+  display: flex; align-items: center; gap: 8px; user-select: none;
+}
+.effects-details > summary::-webkit-details-marker { display: none; }
+.effects-details > summary::before {
+  content: ""; display: inline-block; width: 16px; height: 16px; flex: none;
+  background: currentColor; clip-path: polygon(35% 20%, 75% 50%, 35% 80%);
+  transition: transform var(--motion-fast);
+}
+.effects-details[open] > summary::before { transform: rotate(90deg); }
+.effects-details[open] > summary { color: var(--md-primary); }
+.effects-body { padding: 4px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.code-input { font-size: 12px; line-height: 1.6; tab-size: 2; }
+.req-optional { font-style: normal; font-size: 10px; color: var(--md-on-surface-variant); border: 1px solid var(--glass-border); border-radius: var(--shape-full); padding: 1px 8px; margin-left: 6px; }
+.effects-docs {
+  border-left: 3px solid color-mix(in srgb, var(--md-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--md-primary) 6%, transparent);
+  border-radius: 0 var(--shape-m) var(--shape-m) 0;
+  padding: 10px 14px; font-size: 12px; line-height: 1.7; color: var(--md-on-surface-variant);
+}
+.effects-docs-title { font-weight: 700; color: var(--md-on-surface); margin: 0 0 6px; font-size: 11.5px; letter-spacing: .08em; }
+.effects-docs ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
+.effects-docs code {
+  font-family: var(--font-mono); font-size: 10.5px;
+  background: var(--md-surface-container-high); padding: 1px 5px; border-radius: 4px;
+}
+@media (max-width: 640px) {
+  .effects-docs ul { padding-left: 14px; }
+}
+
+.stat-icon-5 { background: color-mix(in srgb, #d81b60 14%, transparent); color: #d81b60; }

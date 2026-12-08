@@ -1,154 +1,25 @@
-//! 管理端设置 / 域名 / 上传 / 公共媒体路由。
+//! 管理端域名 / CDN。
 //!
-//! - GET  /api/admin/settings            —— 站点 + 存储设置视图（token 只回 "已设置/提示")
-//! - PUT  /api/admin/settings            —— 更新（先校验后写）
-//! - POST /api/admin/settings/test-telegram —— 探测 TG Bot / Chat（只读）
-//! - POST /api/admin/uploads             —— multipart 图片上传（≤8MB，png/jpeg/gif/webp/avif）
-//! - GET  /api/admin/domain              —— 当前域名配置 + 上次应用结果
-//! - PUT  /api/admin/domain              —— 校验并保存（不应用）
-//! - POST /api/admin/domain/preview      —— 生成 Nginx 配置预览（不落盘）
-//! - POST /api/admin/domain/apply        —— 事务：校验 → 暂存证书 → sudo 助手应用 → 成功才持久化
-//! - GET  /api/media/{name}              —— 公共：解密并流式返回图片（immutable 缓存）
+//! - GET  /api/admin/domain          —— 当前域名配置 + 上次应用结果
+//! - PUT  /api/admin/domain          —— 校验并保存（不应用）
+//! - POST /api/admin/domain/preview  —— 生成 Nginx 配置预览（不落盘）
+//! - POST /api/admin/domain/apply    —— 事务：校验 → 暂存证书 → sudo 助手应用 → 成功才持久化
+//!
+//! nginx 配置生成、证书路径、normalize 等在 `crate::domain`（与路由层分离）。
 
 use crate::{
     domain::{self, ApplyDomainInput, DomainSettings},
     error::AppError,
-    settings::{self, UpdateSiteInput},
     state::AppState,
-    storage::{self, MediaStore},
 };
 use axum::{
-    extract::{Multipart, Path, State},
-    http::{header, StatusCode},
+    extract::State,
     response::IntoResponse,
     Json,
 };
-use serde::Deserialize;
 use serde_json::json;
 
 use super::auth::AdminSession;
-
-// ---------- 站点 / 存储设置 ----------
-
-pub async fn admin_settings_get(
-    State(state): State<AppState>,
-    _session: AdminSession,
-) -> Result<impl IntoResponse, AppError> {
-    let s = settings::load(&state.pool, &state.cfg).await?;
-    Ok(Json(settings::view(&s)))
-}
-
-pub async fn admin_settings_put(
-    State(state): State<AppState>,
-    _session: AdminSession,
-    Json(input): Json<UpdateSiteInput>,
-) -> Result<impl IntoResponse, AppError> {
-    let s = settings::apply(&state.pool, &state.cfg, input).await?;
-    Ok(Json(settings::view(&s)))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TestTelegramInput {
-    pub tg_bot_token: Option<String>,
-    pub tg_chat_id: Option<String>,
-}
-
-pub async fn test_telegram(
-    State(state): State<AppState>,
-    _session: AdminSession,
-    Json(input): Json<TestTelegramInput>,
-) -> Result<impl IntoResponse, AppError> {
-    let s = settings::load(&state.pool, &state.cfg).await?;
-    let token = input
-        .tg_bot_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(String::from)
-        .unwrap_or(s.tg_bot_token);
-    let chat_id = input
-        .tg_chat_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(String::from)
-        .unwrap_or(s.tg_chat_id);
-    if token.is_empty() || chat_id.is_empty() {
-        return Err(AppError::BadRequest("请填写 Bot Token 和 Chat ID".into()));
-    }
-    let (bot, chat) = storage::tg_probe(&token, &chat_id).await?;
-    Ok(Json(json!({ "ok": true, "bot": bot, "chat": chat })))
-}
-
-// ---------- 图片上传 ----------
-
-pub async fn upload(
-    State(state): State<AppState>,
-    _session: AdminSession,
-    mut multipart: Multipart,
-) -> Result<impl IntoResponse, AppError> {
-    let mut data: Option<Vec<u8>> = None;
-    let mut content_type = String::new();
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|e| AppError::BadRequest(format!("multipart 解析失败：{e}")))?
-    {
-        if field.name() != Some("file") {
-            continue;
-        }
-        content_type = field.content_type().unwrap_or("").to_string();
-        let bytes = field
-            .bytes()
-            .await
-            .map_err(|e| AppError::BadRequest(format!("读取上传内容失败：{e}")))?;
-        data = Some(bytes.to_vec());
-    }
-    let data = data.ok_or_else(|| AppError::BadRequest("缺少文件字段（file）".into()))?;
-    if data.len() > 8 * 1024 * 1024 {
-        return Err(AppError::BadRequest("单张图片不能超过 8MB".into()));
-    }
-    let store = MediaStore {
-        pool: state.pool.clone(),
-        cfg: state.cfg.clone(),
-        master_key: state.content_key,
-    };
-    let stored = store.store(&data, &content_type).await?;
-    Ok(Json(json!({
-        "ok": true,
-        "url": stored.url,
-        "sha256": stored.sha256,
-        "content_type": stored.content_type,
-        "size": stored.size,
-    })))
-}
-
-/// GET /api/media/<sha256>.<ext> —— 公共读取，解密流式返回。
-pub async fn media_get(
-    State(state): State<AppState>,
-    Path(name): Path<String>,
-) -> Result<impl IntoResponse, AppError> {
-    let (sha, _ext) = name
-        .rsplit_once('.')
-        .ok_or(AppError::NotFound)?;
-    let store = MediaStore {
-        pool: state.pool.clone(),
-        cfg: state.cfg.clone(),
-        master_key: state.content_key,
-    };
-    let (bytes, content_type) = store.fetch(sha).await?;
-    Ok((
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, content_type),
-            (header::CACHE_CONTROL, "public, max-age=31536000, immutable".to_string()),
-            (header::ETAG, format!("\"{sha}\"")),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
-        ],
-        bytes,
-    ))
-}
 
 // ---------- 域名 / CDN ----------
 

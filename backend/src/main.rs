@@ -10,10 +10,11 @@ mod config;
 mod crypto;
 mod db;
 mod domain;
+mod effects;
 mod error;
 mod markdown;
 mod models;
-mod routes;
+mod modules;
 mod settings;
 mod state;
 mod storage;
@@ -65,6 +66,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     db::seed_demo_content(&pool, &master_key).await?;
+    // 点赞 IP 哈希保留期：30 天后清空（计数与 fp 幂等不受影响）
+    db::purge_old_ip_hashes(&pool).await;
 
     let cfg = Arc::new(cfg);
     let state = AppState {
@@ -78,32 +81,40 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let api = Router::new()
         // 公开
-        .route("/api/health", get(routes::public::health))
-        .route("/api/posts", get(routes::public::list_posts))
-        .route("/api/posts/{slug}", get(routes::public::get_post))
-        .route("/api/posts/{slug}/view", post(routes::public::view_post))
-        .route("/api/tags", get(routes::public::list_tags))
-        .route("/rss.xml", get(routes::public::rss))
+        .route("/api/health", get(modules::meta::health))
+        .route("/api/posts", get(modules::posts::list_posts))
+        .route("/api/posts/{slug}", get(modules::posts::get_post))
+        .route("/api/posts/{slug}/view", post(modules::posts::view_post))
+        .route("/api/tags", get(modules::meta::list_tags))
+        .route("/api/posts/{slug}/like", get(modules::likes::get_like).post(modules::likes::toggle_like))
+        .route("/api/categories", get(modules::meta::list_categories))
+        .route("/api/archive", get(modules::meta::archive))
+        .route("/rss.xml", get(modules::posts::rss))
         // 管理端会话
-        .route("/api/admin/login", post(routes::admin::login))
-        .route("/api/admin/logout", post(routes::admin::logout))
-        .route("/api/admin/me", get(routes::admin::me))
+        .route("/api/admin/login", post(modules::admin::login))
+        .route("/api/admin/logout", post(modules::admin::logout))
+        .route("/api/admin/me", get(modules::admin::me))
         // 管理端文章
-        .route("/api/admin/posts", get(routes::admin::list_all_posts).post(routes::admin::create_post))
-        .route("/api/admin/posts/{id}", get(routes::admin::get_post_admin).put(routes::admin::update_post).delete(routes::admin::delete_post))
-        .route("/api/admin/posts/{id}/toggle-publish", post(routes::admin::toggle_publish))
-        .route("/api/admin/preview", post(routes::admin::preview))
-        .route("/api/admin/stats", get(routes::admin::stats))
-        .route("/api/admin/password", post(routes::admin::change_password))
+        .route("/api/admin/posts", get(modules::admin::list_all_posts).post(modules::admin::create_post))
+        .route("/api/admin/posts/{id}", get(modules::admin::get_post_admin).put(modules::admin::update_post).delete(modules::admin::delete_post))
+        .route("/api/admin/posts/{id}/toggle-publish", post(modules::admin::toggle_publish))
+        .route("/api/admin/preview", post(modules::admin::preview))
+        .route("/api/admin/stats", get(modules::admin::stats))
+        .route("/api/admin/categories", get(modules::admin::list_categories_admin).post(modules::admin::create_category))
+        .route("/api/admin/categories/{id}", axum::routing::put(modules::admin::rename_category).delete(modules::admin::delete_category))
+        .route("/api/admin/password", post(modules::admin::change_password))
         // 设置 / 存储 / 域名
-        .route("/api/admin/settings", get(routes::settings::admin_settings_get).put(routes::settings::admin_settings_put))
-        .route("/api/admin/settings/test-telegram", post(routes::settings::test_telegram))
-        .route("/api/admin/uploads", post(routes::settings::upload))
-        .route("/api/admin/domain", get(routes::settings::domain_get).put(routes::settings::domain_put))
-        .route("/api/admin/domain/preview", post(routes::settings::domain_preview))
-        .route("/api/admin/domain/apply", post(routes::settings::domain_apply))
+        .route("/api/admin/settings", get(modules::settings::admin_settings_get).put(modules::settings::admin_settings_put))
+        .route("/api/admin/settings/test-telegram", post(modules::settings::test_telegram))
+        .route("/api/admin/storage/stats", get(modules::migrate::storage_stats))
+        .route("/api/admin/storage/jobs", get(modules::migrate::list_jobs))
+        .route("/api/admin/storage/migrate", post(modules::migrate::start_migrate))
+        .route("/api/admin/uploads", post(modules::uploads::upload))
+        .route("/api/admin/domain", get(modules::domain::domain_get).put(modules::domain::domain_put))
+        .route("/api/admin/domain/preview", post(modules::domain::domain_preview))
+        .route("/api/admin/domain/apply", post(modules::domain::domain_apply))
         // 公共媒体（解密流式返回）
-        .route("/api/media/{name}", get(routes::settings::media_get))
+        .route("/api/media/{name}", get(modules::uploads::media_get))
         .with_state(state);
 
     let app = Router::new()

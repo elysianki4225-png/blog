@@ -288,6 +288,113 @@ pub async fn tags_of_many(
     Ok(map)
 }
 
+/// 批量取文章分类（单分类；没有分类的文章不出现在结果里）。返回 id → (name, slug)。
+pub async fn categories_of_many(
+    pool: &SqlitePool,
+    post_ids: &[i64],
+) -> DbResult<std::collections::HashMap<i64, (String, String)>> {
+    let mut map: std::collections::HashMap<i64, (String, String)> = Default::default();
+    if post_ids.is_empty() {
+        return Ok(map);
+    }
+    let placeholders = vec!["?"; post_ids.len()].join(",");
+    let sql = format!(
+        "SELECT p.id, c.name, c.slug FROM posts p JOIN categories c ON c.id = p.category_id WHERE p.id IN ({placeholders})"
+    );
+    let mut q = sqlx::query_as::<_, (i64, String, String)>(&sql);
+    for id in post_ids {
+        q = q.bind(*id);
+    }
+    for (post_id, name, slug) in q.fetch_all(pool).await? {
+        map.insert(post_id, (name, slug));
+    }
+    Ok(map)
+}
+
+/// 点赞 IP 哈希 30 天后清空（保留 like_count 不受影响；fp 行继续保障幂等）。
+pub async fn purge_old_ip_hashes(pool: &SqlitePool) {
+    let _ = sqlx::query("UPDATE post_likes SET ip_hash = '' WHERE ip_hash != '' AND created_at < datetime('now', '-30 days')")
+        .execute(pool)
+        .await;
+}
+
+/// 取一篇文章的分类 (name, slug)（可能为空）。
+pub async fn category_of(pool: &SqlitePool, post_id: i64) -> DbResult<Option<(String, String)>> {
+    Ok(sqlx::query_as::<_, (String, String)>(
+        "SELECT c.name, c.slug FROM posts p JOIN categories c ON c.id = p.category_id WHERE p.id = ?",
+    )
+    .bind(post_id)
+    .fetch_optional(pool)
+    .await?)
+}
+
+/// 按名取或建分类，返回分类 id。
+pub async fn category_id_by_name(pool: &SqlitePool, name: &str) -> DbResult<i64> {
+    let name = name.trim();
+    let existing: Option<i64> = sqlx::query_scalar("SELECT id FROM categories WHERE name = ?")
+        .bind(name)
+        .fetch_optional(pool)
+        .await?;
+    if let Some(id) = existing {
+        return Ok(id);
+    }
+    let slug = slugify_category(name);
+    let mut final_slug = slug.clone();
+    let mut i = 2;
+    while sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM categories WHERE slug = ?")
+        .bind(&final_slug)
+        .fetch_one(pool)
+        .await?
+        > 0
+    {
+        final_slug = format!("{slug}-{i}");
+        i += 1;
+    }
+    let res = sqlx::query("INSERT INTO categories (name, slug) VALUES (?, ?)")
+        .bind(name)
+        .bind(&final_slug)
+        .execute(pool)
+        .await?;
+    Ok(res.last_insert_rowid())
+}
+
+/// 分类 slug：ASCII 化；全是中文等情况退化为 cat-<hash>。
+fn slugify_category(name: &str) -> String {
+    let mut slug = String::with_capacity(name.len());
+    let mut last_dash = false;
+    for ch in name.chars().flat_map(char::to_lowercase) {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch);
+            last_dash = false;
+        } else if !last_dash && !slug.is_empty() {
+            slug.push('-');
+            last_dash = true;
+        }
+    }
+    let slug = slug.trim_matches('-').to_string();
+    if slug.is_empty() {
+        let mut hasher: u64 = 0xcbf29ce484222325;
+        for b in name.as_bytes() {
+            hasher ^= *b as u64;
+            hasher = hasher.wrapping_mul(0x100000001b3);
+        }
+        format!("cat-{:08x}", (hasher & 0xffff_ffff) as u32)
+    } else {
+        slug
+    }
+}
+
+/// 取文章特效三元组（preset, css, js）；缺字段时返回空串。
+pub async fn effects_of(pool: &SqlitePool, post_id: i64) -> DbResult<(String, String, String)> {
+    Ok(sqlx::query_as::<_, (String, String, String)>(
+        "SELECT COALESCE(effect_preset, ''), COALESCE(effect_css, ''), COALESCE(effect_js, '') FROM posts WHERE id = ?",
+    )
+    .bind(post_id)
+    .fetch_optional(pool)
+    .await?
+    .unwrap_or_default())
+}
+
 // ---------- 正文密文 / FTS5 全文搜索 ----------
 
 pub fn post_key(master: &[u8; crypto::KEY_LEN]) -> [u8; crypto::KEY_LEN] {

@@ -1,4 +1,4 @@
-//! 公开 API：文章列表 / 详情 / 标签 / 浏览量 + 健康检查 + RSS。
+//! 公开文章 API：列表（keyset 游标 + 排序/过滤）/ 详情 / 浏览量 / RSS。
 
 use crate::{
     crypto, db,
@@ -14,38 +14,37 @@ use axum::{
     Json,
 };
 
-use super::common::{rows_to_summaries, PostRow};
+use super::common::{rows_to_summaries, PostRow, COLS, PER_PAGE};
 
-const PER_PAGE: i64 = 9;
-const COLS: &str = "p.id, p.slug, p.title, p.excerpt, p.published, p.view_count, p.created_at, p.updated_at, p.published_at";
-
-/// GET /api/health
-pub async fn health(State(state): State<AppState>) -> impl IntoResponse {
-    let (site_name, accent) = settings::load(&state.pool, &state.cfg)
-        .await
-        .map(|s| (s.site_name, s.accent))
-        .unwrap_or_else(|_| (state.cfg.site_name.clone(), crate::settings::DEFAULT_ACCENT.to_string()));
-    Json(serde_json::json!({
-        "status": "ok",
-        "service": "blog-backend",
-        "version": env!("CARGO_PKG_VERSION"),
-        "site_name": site_name,
-        "accent": accent,
-    }))
-}
-
-/// GET /api/posts?q=&tag=&page=1
+/// GET /api/posts?q=&tag=&category=&month=&sort=latest|oldest|hot&cursor=&page=1&per_page=9
+///
+/// 分页：默认 keyset 游标（百万级文章下恒定 O(limit)）；
+/// 仍兼容 ?page=N 的 OFFSET（旧调用方），但新前端一律用 cursor。
 pub async fn list_posts(
     State(state): State<AppState>,
     Query(params): Query<ListParams>,
 ) -> Result<Json<PostListResponse>, AppError> {
-    let page = params.page.unwrap_or(1).clamp(1, 10_000);
-    let offset = (page - 1) * PER_PAGE;
+    let sort = params.sort.as_deref().map(str::trim).unwrap_or("latest").to_string();
+    if !matches!(sort.as_str(), "latest" | "oldest" | "hot") {
+        return Err(AppError::BadRequest("sort 只支持 latest|oldest|hot".into()));
+    }
+    let per_page = params.per_page.unwrap_or(PER_PAGE).clamp(1, 30);
+    let key_expr = "COALESCE(p.published_at, p.created_at)";
+    let hot_expr = "(p.view_count + p.like_count * 5)";
+    let (order_sql, key_dir_asc): (String, bool) = match sort.as_str() {
+        "oldest" => (format!("{key_expr} ASC, p.id ASC"), true),
+        "hot" => (format!("{hot_expr} DESC, p.id DESC"), false),
+        _ => (format!("{key_expr} DESC, p.id DESC"), false),
+    };
 
-    // 动态拼装 WHERE（全部走参数绑定，无注入风险）
+    // 绑定值：按 WHERE 拼装顺序入队
+    enum Bind {
+        S(String),
+        I(i64),
+    }
+    let mut binds: Vec<Bind> = Vec::new();
     let mut wheres = vec!["p.published = 1".to_string()];
-    let mut binds: Vec<String> = Vec::new();
-    let mut id_binds: Vec<i64> = Vec::new();
+
     if let Some(q) = params.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let fts_ids = db::fts_search(&state.pool, state.cfg.fts_enabled, q).await;
         if state.cfg.fts_enabled && fts_ids.len() <= 5000 {
@@ -54,52 +53,115 @@ pub async fn list_posts(
             } else {
                 let placeholders = fts_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
                 wheres.push(format!("p.id IN ({placeholders})"));
-                id_binds = fts_ids;
+                binds.extend(fts_ids.into_iter().map(Bind::I));
             }
         } else {
             wheres.push("(p.title LIKE '%' || ? || '%' OR p.excerpt LIKE '%' || ? || '%')".to_string());
-            binds.push(q.to_string());
-            binds.push(q.to_string());
+            binds.push(Bind::S(q.to_string()));
+            binds.push(Bind::S(q.to_string()));
         }
     }
     if let Some(tag) = params.tag.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         wheres.push(
             "EXISTS (SELECT 1 FROM post_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.post_id = p.id AND t.name = ?)".to_string(),
         );
-        binds.push(tag.to_string());
+        binds.push(Bind::S(tag.to_string()));
+    }
+    if let Some(cat) = params.category.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        wheres.push(
+            "EXISTS (SELECT 1 FROM categories c WHERE c.id = p.category_id AND c.slug = ?)".to_string(),
+        );
+        binds.push(Bind::S(cat.to_string()));
+    }
+    if let Some(month) = params.month.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if month.len() != 7 || !month.bytes().enumerate().all(|(i, b)| (i == 4 && b == b'-') || b.is_ascii_digit()) {
+            return Err(AppError::BadRequest("month 需要 YYYY-MM 形式".into()));
+        }
+        wheres.push("substr(p.published_at, 1, 7) = ?".to_string());
+        binds.push(Bind::S(month.to_string()));
+    }
+
+    // keyset 游标：payload = "<key>|<id>"（热度为整数分，其它为 SQLite 日期串），hex 编码
+    // 总数只按过滤条件（不含游标）
+    let base_where_sql = wheres.join(" AND ");
+    let base_bind_count = binds.len();
+
+    let mut cursor_mode = false;
+    if let Some(cursor) = params.cursor.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let raw = hex::decode(cursor).map_err(|_| AppError::BadRequest("非法游标".into()))?;
+        let text = String::from_utf8(raw).map_err(|_| AppError::BadRequest("非法游标".into()))?;
+        let (k, id_s) = text.rsplit_once('|').ok_or_else(|| AppError::BadRequest("非法游标".into()))?;
+        let last_id: i64 = id_s.parse().map_err(|_| AppError::BadRequest("非法游标".into()))?;
+        let cmp = if key_dir_asc { ">" } else { "<" };
+        if sort == "hot" {
+            let score: i64 = k.parse().map_err(|_| AppError::BadRequest("非法游标".into()))?;
+            wheres.push(format!("({hot_expr} {cmp} ? OR ({hot_expr} = ? AND p.id {cmp} ?))"));
+            binds.push(Bind::I(score));
+            binds.push(Bind::I(score));
+            binds.push(Bind::I(last_id));
+        } else {
+            wheres.push(format!("({key_expr} {cmp} ? OR ({key_expr} = ? AND p.id {cmp} ?))"));
+            binds.push(Bind::S(k.to_string()));
+            binds.push(Bind::S(k.to_string()));
+            binds.push(Bind::I(last_id));
+        }
+        cursor_mode = true;
     }
     let where_sql = wheres.join(" AND ");
 
-    // 总数
-    let count_sql = format!("SELECT COUNT(*) FROM posts p WHERE {where_sql}");
+    let count_sql = format!("SELECT COUNT(*) FROM posts p WHERE {base_where_sql}");
     let mut q = sqlx::query_scalar::<_, i64>(&count_sql);
-    for b in &binds {
-        q = q.bind(b);
-    }
-    for id in &id_binds {
-        q = q.bind(id);
+    for b in &binds[..base_bind_count] {
+        q = match b {
+            Bind::S(v) => q.bind(v),
+            Bind::I(v) => q.bind(v),
+        };
     }
     let total: i64 = q.fetch_one(&state.pool).await?;
 
-    // 分页数据
-    let list_sql = format!(
-        "SELECT {COLS} FROM posts p WHERE {where_sql} ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC LIMIT ? OFFSET ?"
-    );
+    // 取 per_page + 1 行判断是否还有下一页
+    let page = params.page.unwrap_or(1).clamp(1, 10_000);
+    let list_sql = if cursor_mode {
+        format!("SELECT {COLS} FROM posts p WHERE {where_sql} ORDER BY {order_sql} LIMIT ?")
+    } else {
+        let offset = (page - 1) * per_page;
+        format!("SELECT {COLS} FROM posts p WHERE {where_sql} ORDER BY {order_sql} LIMIT ? OFFSET {offset}")
+    };
     let mut q = sqlx::query_as::<_, PostRow>(&list_sql);
     for b in &binds {
-        q = q.bind(b);
+        q = match b {
+            Bind::S(v) => q.bind(v),
+            Bind::I(v) => q.bind(v),
+        };
     }
-    for id in &id_binds {
-        q = q.bind(id);
+    let mut rows = q.bind(per_page + 1).fetch_all(&state.pool).await?;
+    let has_more = rows.len() as i64 > per_page;
+    if has_more {
+        rows.truncate(per_page as usize);
     }
-    let rows = q.bind(PER_PAGE).bind(offset).fetch_all(&state.pool).await?;
+    let next_cursor = if has_more {
+        rows.last().map(|r| make_cursor(&sort, r))
+    } else {
+        None
+    };
 
     Ok(Json(PostListResponse {
         posts: rows_to_summaries(&state.pool, rows).await?,
         total,
         page,
-        per_page: PER_PAGE,
+        per_page,
+        next_cursor,
     }))
+}
+
+/// 由最后一行生成不透明游标：hex("<key>|<id>")
+fn make_cursor(sort: &str, row: &PostRow) -> String {
+    let key = if sort == "hot" {
+        (row.view_count + row.like_count * 5).to_string()
+    } else {
+        row.published_at.clone().unwrap_or_else(|| row.created_at.clone())
+    };
+    hex::encode(format!("{key}|{}", row.id))
 }
 
 /// GET /api/posts/{slug}
@@ -113,7 +175,9 @@ pub async fn get_post(
         .fetch_optional(&state.pool)
         .await?;
     let row = row.ok_or(AppError::NotFound)?;
-    let tags = db::tags_of(&state.pool, row.id).await?;
+    let post_id = row.id;
+    let tags = db::tags_of(&state.pool, post_id).await?;
+    let category = db::category_of(&state.pool, post_id).await?;
     let cipher: Option<Vec<u8>> = sqlx::query_scalar("SELECT content_cipher FROM posts WHERE id = ?")
         .bind(row.id)
         .fetch_one(&state.pool)
@@ -124,11 +188,15 @@ pub async fn get_post(
         .transpose()?
         .unwrap_or_default();
     let content_html = crate::markdown::render_markdown(&content_md);
-    let summary = row.into_summary(tags);
+    let summary = row.into_summary(tags, category);
+    let (effect_preset, effect_css, effect_js) = db::effects_of(&state.pool, post_id).await.unwrap_or_default();
     Ok(Json(PostFull {
         summary,
         content_md,
         content_html,
+        effect_preset,
+        effect_css,
+        effect_js,
     }))
 }
 
@@ -145,25 +213,6 @@ pub async fn view_post(
         return Err(AppError::NotFound);
     }
     Ok(Json(serde_json::json!({ "ok": true })))
-}
-
-/// GET /api/tags —— 标签 + 文章数
-pub async fn list_tags(
-    State(state): State<AppState>,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let rows: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT t.name, COUNT(pt.post_id) AS n
-         FROM tags t JOIN post_tags pt ON pt.tag_id = t.id
-         JOIN posts p ON p.id = pt.post_id AND p.published = 1
-         GROUP BY t.id ORDER BY n DESC, t.name",
-    )
-    .fetch_all(&state.pool)
-    .await?;
-    let tags: Vec<_> = rows
-        .into_iter()
-        .map(|(name, count)| serde_json::json!({ "name": name, "count": count }))
-        .collect();
-    Ok(Json(serde_json::json!({ "tags": tags })))
 }
 
 /// GET /rss.xml
@@ -246,3 +295,4 @@ fn xml_escape(s: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
 }
+

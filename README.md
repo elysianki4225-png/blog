@@ -31,14 +31,27 @@
 目录即架构（前后端共用同一 `docs/`，无构建步骤）：
 
 ```
-docs/                  # GitHub Pages 根目录，同时被后端 ServeDir 托管
-  blog/                #   博客前台（生产站 / 与 Pages 试用界面一致）
-  admin/               #   管理员面板（生产站 /admin）
-  shared/              #   两端共享：M3 设计令牌、prose.css、site.js、api.js、ui.js、demo-data.js
-backend/               # Rust 后端（axum + sqlx/SQLite）
-  src/                 #   main → config / db / routes{public,admin,auth} / state / markdown
-  migrations/          #   0001_init.sql（自动迁移）
-deploy/install.sh      # 一键部署脚本（Ubuntu / Debian）
+docs/                      # GitHub Pages 根目录，同时被后端 ServeDir 托管
+  blog/
+    index.html post.html   #   两个页面；assets/{blog(入口),context,data,cards,home,post}.js
+  admin/
+    index.html             #   单页应用；assets/{main(入口),context,auth,nav,dashboard,posts,editor,
+                           #     settings-state,settings,wizard,migration}.js
+  shared/                  # 两端共享：M3 设计令牌、prose.css、site.js、api.js、ui.js、demo-data.js、
+                           #   likes.js、fingerprint.js、effects.js、accent.js
+backend/                   # Rust 后端（axum + sqlx/SQLite）
+  src/
+    main.rs state.rs config.rs error.rs models.rs      # 启动 / 状态 / 配置 / 错误 / DTO
+    db.rs crypto.rs markdown.rs effects.rs storage.rs  # 数据层 / AES-256-GCM / Markdown / 文章特效 / 存储
+    domain.rs settings.rs                              # Nginx 域名应用（纯逻辑）/ 站点设置（meta 表）
+    modules/                                           # HTTP 路由层（薄）
+      posts.rs meta.rs likes.rs migrate.rs             #   公开 API / 标签归档 / 点赞 / 存储迁移
+      settings.rs uploads.rs domain.rs                 #   站点设置 / 图片上传+媒体读取 / 域名应用
+      admin/                                           #   管理端按领域拆分
+        session.rs posts.rs categories.rs stats.rs password.rs helpers.rs
+  migrations/            #   0001..0007 自动迁移
+deploy/install.sh        # 一键部署脚本（Ubuntu / Debian）
+qa/                      # jsdom 前端验收（CI 跑 30 项）
 ```
 
 ## 一键部署

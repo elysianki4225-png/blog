@@ -79,6 +79,16 @@
         <div class="side-tags" id="tagCloud"><!-- JS 注入 --></div>
       </div>
 
+      <div class="side-block">
+        <p class="nav-label" style="margin: 0 10px 8px">分类</p>
+        <div class="side-list" id="categoryList"><!-- JS 注入 --></div>
+      </div>
+
+      <div class="side-block">
+        <p class="nav-label" style="margin: 0 10px 8px">归档</p>
+        <div class="side-list side-list-scroll" id="archiveList"><!-- JS 注入 --></div>
+      </div>
+
       <div class="side-footer">
         <div class="side-actions">
           <button class="icon-btn" data-theme-toggle aria-label="切换亮暗主题">
@@ -108,6 +118,11 @@
         <h2>全部文章</h2>
         <span class="count-badge" id="postCount">…</span>
         <div class="spacer"></div>
+        <div class="sort-switch" id="sortSwitch" role="group" aria-label="文章排序">
+          <button type="button" data-sort="latest" class="active" aria-pressed="true">最新</button>
+          <button type="button" data-sort="oldest" aria-pressed="false">最早</button>
+          <button type="button" data-sort="hot" aria-pressed="false">最热</button>
+        </div>
         <span class="muted small" id="listMeta"></span>
       </div>
 

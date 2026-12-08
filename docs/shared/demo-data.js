@@ -12,6 +12,9 @@ export const DEMO_POSTS = [
     tags: ['设计', '前端'],
     published: true,
     view_count: 1284,
+    like_count: 42,
+    category: '设计随笔',
+    category_slug: 'she-ji-sui-bi',
     created_at: '2026-11-20 09:00:00',
     updated_at: '2026-11-28 14:30:00',
     published_at: '2026-11-20 09:30:00',
@@ -26,6 +29,9 @@ export const DEMO_POSTS = [
     tags: ['部署', 'Cloudflare'],
     published: true,
     view_count: 986,
+    like_count: 27,
+    category: '部署运维',
+    category_slug: 'bu-shu-yun-wei',
     created_at: '2026-11-12 10:00:00',
     updated_at: '2026-11-15 08:20:00',
     published_at: '2026-11-12 11:00:00',
@@ -40,6 +46,9 @@ export const DEMO_POSTS = [
     tags: ['Rust', '后端'],
     published: true,
     view_count: 2103,
+    like_count: 68,
+    category: '后端开发',
+    category_slug: 'hou-duan-kai-fa',
     created_at: '2026-11-05 08:00:00',
     updated_at: '2026-11-09 19:40:00',
     published_at: '2026-11-05 09:00:00',
@@ -54,6 +63,9 @@ export const DEMO_POSTS = [
     tags: ['部署'],
     published: false,
     view_count: 0,
+    like_count: 0,
+    category: null,
+    category_slug: null,
     created_at: '2026-12-01 21:00:00',
     updated_at: '2026-12-05 22:10:00',
     published_at: null,
@@ -61,6 +73,18 @@ export const DEMO_POSTS = [
     content_html: '<h1>草稿：部署脚本笔记</h1><ul><li>LE 对每个注册域名有每周签发限制</li><li>Cloudflare Full 模式源站只要自签名</li></ul><p>（继续补充中……）</p>',
   },
 ];
+
+export const DEMO_CATEGORIES = [
+  { name: '后端开发', slug: 'hou-duan-kai-fa', count: 1 },
+  { name: '设计随笔', slug: 'she-ji-sui-bi', count: 1 },
+  { name: '部署运维', slug: 'bu-shu-yun-wei', count: 1 },
+];
+
+export const DEMO_ARCHIVE = [
+  { month: '2026-11', count: 3 },
+];
+
+export const DEMO_EFFECT_POST = 'glassmorphism-m3-design';
 
 export const DEMO_TAGS = [
   { name: '部署', count: 2 },
