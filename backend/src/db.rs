@@ -288,38 +288,37 @@ pub async fn tags_of_many(
     Ok(map)
 }
 
-/// 批量取文章分类名（单分类；没有分类的文章不出现在结果里）。
+/// 批量取文章分类（单分类；没有分类的文章不出现在结果里）。返回 id → (name, slug)。
 pub async fn categories_of_many(
     pool: &SqlitePool,
     post_ids: &[i64],
-) -> DbResult<std::collections::HashMap<i64, String>> {
-    let mut map: std::collections::HashMap<i64, String> = Default::default();
+) -> DbResult<std::collections::HashMap<i64, (String, String)>> {
+    let mut map: std::collections::HashMap<i64, (String, String)> = Default::default();
     if post_ids.is_empty() {
         return Ok(map);
     }
     let placeholders = vec!["?"; post_ids.len()].join(",");
     let sql = format!(
-        "SELECT p.id, c.name FROM posts p JOIN categories c ON c.id = p.category_id WHERE p.id IN ({placeholders})"
+        "SELECT p.id, c.name, c.slug FROM posts p JOIN categories c ON c.id = p.category_id WHERE p.id IN ({placeholders})"
     );
-    let mut q = sqlx::query_as::<_, (i64, String)>(&sql);
+    let mut q = sqlx::query_as::<_, (i64, String, String)>(&sql);
     for id in post_ids {
         q = q.bind(*id);
     }
-    for (post_id, name) in q.fetch_all(pool).await? {
-        map.insert(post_id, name);
+    for (post_id, name, slug) in q.fetch_all(pool).await? {
+        map.insert(post_id, (name, slug));
     }
     Ok(map)
 }
 
-/// 取一篇文章的分类名（可能为空）。
-pub async fn category_of(pool: &SqlitePool, post_id: i64) -> DbResult<Option<String>> {
-    Ok(sqlx::query_scalar::<_, Option<String>>(
-        "SELECT c.name FROM posts p JOIN categories c ON c.id = p.category_id WHERE p.id = ?",
+/// 取一篇文章的分类 (name, slug)（可能为空）。
+pub async fn category_of(pool: &SqlitePool, post_id: i64) -> DbResult<Option<(String, String)>> {
+    Ok(sqlx::query_as::<_, (String, String)>(
+        "SELECT c.name, c.slug FROM posts p JOIN categories c ON c.id = p.category_id WHERE p.id = ?",
     )
     .bind(post_id)
     .fetch_optional(pool)
-    .await?
-    .flatten())
+    .await?)
 }
 
 /// 按名取或建分类，返回分类 id。

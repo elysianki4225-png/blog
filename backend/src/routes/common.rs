@@ -18,7 +18,7 @@ pub struct PostRow {
 }
 
 impl PostRow {
-    pub fn into_summary(self, tags: Vec<String>, category: Option<String>) -> PostSummary {
+    pub fn into_summary(self, tags: Vec<String>, category: Option<(String, String)>) -> PostSummary {
         PostSummary {
             id: self.id,
             slug: self.slug,
@@ -31,7 +31,8 @@ impl PostRow {
             created_at: self.created_at,
             updated_at: self.updated_at,
             published_at: self.published_at,
-            category,
+            category: category.as_ref().map(|(name, _)| name.clone()),
+            category_slug: category.map(|(_, slug)| slug),
         }
     }
 }

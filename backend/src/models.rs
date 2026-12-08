@@ -20,6 +20,9 @@ pub struct PostSummary {
     /// 文章所属分类名（单分类；可能为空）。
     #[serde(default)]
     pub category: Option<String>,
+    /// 分类 slug（拼 URL 用）。
+    #[serde(default)]
+    pub category_slug: Option<String>,
 }
 
 /// 文章完整内容（详情用）。
