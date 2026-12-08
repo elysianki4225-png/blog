@@ -5,6 +5,7 @@
 import { api } from '../../shared/api.js';
 import { showSnackbar, confirmDialog } from '../../shared/ui.js';
 import { DEMO, $, body } from './context.js';
+import { initPasskeyLogin } from './passkeys.js';
 
 export function setAuth(state) {
   body.dataset.auth = state;
@@ -231,6 +232,9 @@ export function initAuth(onEnterApp) {
   $('logoutBtnMobile')?.addEventListener('click', logout);
   $('logoutBtnRail')?.addEventListener('click', logout);
   $('logoutBtnSettings')?.addEventListener('click', logout);
+
+  // 安全密钥登录按钮（手机 / 电脑 / 硬件密钥）
+  initPasskeyLogin(onEnterApp);
 
   bootstrapFirstRun();
 }

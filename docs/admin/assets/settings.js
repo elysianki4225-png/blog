@@ -13,6 +13,7 @@ import {
   setStoragePill, syncStorageFields, applyAccentEverywhere,
 } from './settings-state.js';
 import { openWizard } from './wizard.js';
+import { initPasskeySettings } from './passkeys.js';
 
 /* ================================================================
    设置：修改密码
@@ -442,8 +443,9 @@ export async function loadSiteAndAccent() {
   }
 }
 
-/** 设置工作台：加载设置 + 域名；未完成初始化时打开首次设置向导 */
+/** 设置工作台：加载设置 + 域名 + 安全密钥；未完成初始化时打开首次设置向导 */
 export async function initSettingsWorkbench() {
+  initPasskeySettings();
   const s = await loadSiteAndAccent();
   await loadDomain();
   if (s && s.setup_completed === false) openWizard();

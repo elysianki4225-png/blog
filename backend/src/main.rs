@@ -73,12 +73,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // TG 缓存裁剪到上限（默认 = 自动检测磁盘总量/20，16MB–1GB；BLOG_CACHE_MAX_MB 可强制指定）
     crate::storage::evict_cache_to_cap(&cfg);
 
+    // WebAuthn（安全密钥登录）：由 PUBLIC_BASE_URL 的域名构造；不可用时优雅降级
+    let webauthn = modules::admin::passkey::build_webauthn(&cfg.public_base_url);
+    if webauthn.is_none() {
+        tracing::warn!("安全密钥未启用：PUBLIC_BASE_URL 不包含可用于 WebAuthn 的域名（当前为 {}）", cfg.public_base_url);
+    }
+
     let cfg = Arc::new(cfg);
     let state = AppState {
         pool,
         cfg: Arc::clone(&cfg),
         login_limiter: Arc::new(Mutex::new(LoginLimiter::default())),
         content_key: master_key,
+        webauthn,
+        passkeys: Arc::new(Mutex::new(modules::admin::passkey::ChallengeStore::default())),
     };
 
     let bind: SocketAddr = cfg.bind;
@@ -100,6 +108,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/admin/me", get(modules::admin::me))
         .route("/api/admin/first-run", get(modules::admin::first_run))
         .route("/api/admin/setup-first", post(modules::admin::setup_first))
+        // 安全密钥（WebAuthn）：注册需会话；登录公开；管理需会话
+        .route("/api/admin/passkeys", get(modules::admin::passkey::list_passkeys))
+        .route("/api/admin/passkeys/register/start", post(modules::admin::passkey::register_start))
+        .route("/api/admin/passkeys/register/finish", post(modules::admin::passkey::register_finish))
+        .route("/api/admin/passkeys/login/start", post(modules::admin::passkey::login_start))
+        .route("/api/admin/passkeys/login/finish", post(modules::admin::passkey::login_finish))
+        .route("/api/admin/passkeys/{credential_id}", delete(modules::admin::passkey::delete_passkey))
         // 管理端文章
         .route("/api/admin/posts", get(modules::admin::list_all_posts).post(modules::admin::create_post))
         .route("/api/admin/posts/{id}", get(modules::admin::get_post_admin).put(modules::admin::update_post).delete(modules::admin::delete_post))

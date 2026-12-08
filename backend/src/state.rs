@@ -4,6 +4,7 @@ use crate::config::Config;
 use sqlx::SqlitePool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+use webauthn_rs::prelude::Webauthn;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -14,6 +15,10 @@ pub struct AppState {
     pub login_limiter: Arc<Mutex<LoginLimiter>>,
     /// 内容加密主密钥（AES-256-GCM，派生 post/media 子密钥）。仅内存驻留。
     pub content_key: [u8; crate::crypto::KEY_LEN],
+    /// WebAuthn 实例（由 PUBLIC_BASE_URL 的域名构造）；未启用时为 None。
+    pub webauthn: Option<Arc<Webauthn>>,
+    /// 未完成的 WebAuthn 挑战（内存、一次性、5 分钟过期）。
+    pub passkeys: Arc<Mutex<crate::modules::admin::passkey::ChallengeStore>>,
 }
 
 #[derive(Default)]

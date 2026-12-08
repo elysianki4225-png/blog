@@ -34,9 +34,15 @@ jobs:
             done
             exit $code
           fi
+      # 临时：本地无 Rust 工具链，借助 CI 解析出包含新依赖的 Cargo.lock 供提交
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cargo-lock
+          path: backend/Cargo.lock
+          retention-days: 3
 
   qa:
-    name: 前端 jsdom 验收（34 项）
+    name: 前端 jsdom 验收（40 项）
     runs-on: ubuntu-latest
     defaults:
       run:

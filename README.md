@@ -7,7 +7,7 @@
 - 文章 CRUD、Markdown 实时预览、草稿 / 发布、标签、浏览量统计
 - 全文搜索（标题 / 摘要 / 正文）、RSS (`/rss.xml`)
 - 亮 / 暗双主题、响应式（手机抽屉侧边栏，桌面高密度布局）
-- 管理员面板：仪表盘、Markdown 写作、文章管理、修改密码
+- 管理员面板：仪表盘、Markdown 写作、文章管理、修改密码、安全密钥登录（WebAuthn/FIDO2）
 - argon2 密码哈希、HttpOnly 会话（7 天可吊销）、登录限流、ammonia 白名单渲染 Markdown
 - 排序（最新/最热/最早）、标签/分类/按月归档过滤、匿名点赞、磁盘 ↔ TG 加密存储双向迁移（带预检与断线续跑）
 - 小容量磁盘自动检测方案见 [docs/存储与迁移.md](docs/存储与迁移.md)（磁盘总量/剩余实时探测 / 预检 / 20MB 上限 / LRU 缓存 / 后台任务 / 双向「不迁移」清单）
@@ -102,6 +102,28 @@ sudo bash install.sh -y                                 # 全默认（nip.io 模
 
 脚本幂等：可重复执行（已克隆则 `git pull` 升级 + 重启服务）。
 
+## 安全密钥登录（WebAuthn / FIDO2）
+
+管理员面板支持像 Google 安全密钥那样的**免密码登录**，手机和电脑都能用（同一套 WebAuthn/FIDO2 协议）：
+
+- **电脑**：Windows Hello（人脸/指纹/PIN）、macOS Touch ID、Chrome/Edge 的内置口令、任意 FIDO2 硬件密钥（YubiKey、飞天、Titan 等）
+- **手机**：iOS/Android 上本机注册的通行密钥（Face ID / 指纹 / 屏幕锁），或插在手机上的硬件密钥
+
+使用方法：
+
+1. 先用密码（或首次进入方式）登录后台 → 「设置 → 安全密钥」
+2. 填一个备注（如「我的手机」「YubiKey 5C」），点「＋ 注册新的安全密钥」，按浏览器提示验证（指纹/人脸/PIN/触碰密钥）
+3. 退出后，登录页点「使用安全密钥登录」即可免密码进入；可以注册多枚（建议手机 + 电脑各一枚，互为备份）
+4. 不用某枚密钥时，在同一卡片里「删除」即可；删掉后立刻失效
+
+细节与说明：
+
+- 注册/删除需要**已登录会话**（别人无法把自己的密钥塞进你的账号）；登录接口公开，但与密码登录共用同一套限流（5 分钟 30 次失败）
+- 每枚密钥只保存**公钥**等验证材料（私钥永远不出你的设备）；凭据落在 `webauthn_credentials` 表
+- 密钥绑定到站点域名（Relying Party ID = `PUBLIC_BASE_URL` 的域名）：换域名后旧密钥不可用，需要重新注册
+- 安全密钥未启用的条件：`PUBLIC_BASE_URL` 不是域名（例如直接用 IP 访问）。此时登录页按钮自动**隐藏**、注册接口给出中文提示、面板其余功能不受影响
+- 密钥丢失又删光了？密码仍然可用；都忘了就 `Wu` → 8 重置密码
+
 ## 服务器快照与卸载
 
 部署时会在 **安装前** 记录一份服务器快照（`/var/log/blog-snapshots.jsonl` + `/etc/blog/snapshots/pre-pkgs.txt`：dpkg 包清单、nginx 默认站点是否启用、现有包、用户、安装目录等基线），**安装后** 再记一份（新带入的包、创建的全部路径、域名、模式）。干净卸载（`--uninstall --purge`）依据该快照删除博客专属内容并还原系统：
@@ -161,6 +183,8 @@ STATIC_DIR=../docs DATABASE_URL=sqlite:/tmp/blog-dev.db cargo run
 
 本地首次启动若未设 `ADMIN_PASSWORD`，`/admin` 会进入「无密码通道」：首次进入可选不设密码直接进（持续不安全横幅）或自动生成密码；也可以 `ADMIN_PASSWORD=dev-password-123 cargo run` 直接指定。
 
+> 本地体验安全密钥：用 `http://localhost:8080` 访问即可（`localhost` 是安全上下文，浏览器允许 WebAuthn）；用局域网 IP 访问则不行。
+
 ## GitHub Pages 预览
 
 `main` 分支的 `/docs` 目录可直接由 **GitHub Pages** 托管，用于肉眼验收界面。
@@ -186,6 +210,9 @@ Pages 是**纯静态**环境，没有后端，两个界面自动进入**预览�
 | GET | `/api/tags` | 标签及文章数 |
 | GET | `/rss.xml` | RSS 2.0 |
 | POST | `/api/admin/login` · `logout` · GET `me` | 会话管理（HttpOnly Cookie） |
+| POST | `/api/admin/passkeys/login/start` · `login/finish` | 安全密钥登录（签发同一会话 Cookie） |
+| POST | `/api/admin/passkeys/register/start` · `register/finish` | 注册安全密钥（需会话） |
+| GET · DELETE | `/api/admin/passkeys` · `/api/admin/passkeys/{id}` | 列出 / 删除安全密钥（需会话） |
 | GET/POST | `/api/admin/posts` | 列表（含草稿）/ 创建 |
 | GET/PUT/DELETE | `/api/admin/posts/{id}` | 详情 / 更新 / 删除 |
 | POST | `/api/admin/posts/{id}/toggle-publish` | 快速切换发布状态 |
@@ -202,7 +229,7 @@ Pages 是**纯静态**环境，没有后端，两个界面自动进入**预览�
 | `BIND` | `127.0.0.1:8080` | 监听地址（Nginx 反代到此） |
 | `DATABASE_URL` | `sqlite:blog.db` | SQLite 连接串 |
 | `STATIC_DIR` | `docs` | 静态文件根目录 |
-| `PUBLIC_BASE_URL` | `http://localhost:8080` | 对外基础地址（RSS 用） |
+| `PUBLIC_BASE_URL` | `http://localhost:8080` | 对外基础地址（RSS 用；也是安全密钥的 Relying Party 域名，用 IP 则安全密钥自动禁用） |
 | `SITE_NAME` | `我的博客` | 站点名（`--name` 可设置） |
 | `COOKIE_SECURE` | `false` | HTTPS 时为 `true` |
 | `ADMIN_PASSWORD` | — | 仅首次启动写入（≥8 位），用完即可删 |

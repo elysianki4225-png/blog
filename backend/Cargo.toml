@@ -23,7 +23,10 @@ thiserror = "2"
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
 aes-gcm = "0.10"
 sha2 = "0.10"
-
+webauthn-rs = "0.6"
+base64 = "0.22"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
 [profile.release]
 # 小 VPS 友好的轻量构建：thin LTO + 默认并行 codegen，兼顾体积与内存峰值
 opt-level = 3
