@@ -109,12 +109,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/admin/storage/stats", get(modules::migrate::storage_stats))
         .route("/api/admin/storage/jobs", get(modules::migrate::list_jobs))
         .route("/api/admin/storage/migrate", post(modules::migrate::start_migrate))
-        .route("/api/admin/uploads", post(modules::settings::upload))
-        .route("/api/admin/domain", get(modules::settings::domain_get).put(modules::settings::domain_put))
-        .route("/api/admin/domain/preview", post(modules::settings::domain_preview))
-        .route("/api/admin/domain/apply", post(modules::settings::domain_apply))
+        .route("/api/admin/uploads", post(modules::uploads::upload))
+        .route("/api/admin/domain", get(modules::domain::domain_get).put(modules::domain::domain_put))
+        .route("/api/admin/domain/preview", post(modules::domain::domain_preview))
+        .route("/api/admin/domain/apply", post(modules::domain::domain_apply))
         // 公共媒体（解密流式返回）
-        .route("/api/media/{name}", get(modules::settings::media_get))
+        .route("/api/media/{name}", get(modules::uploads::media_get))
         .with_state(state);
 
     let app = Router::new()
