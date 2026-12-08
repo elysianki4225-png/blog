@@ -52,9 +52,9 @@ jobs:
       - run: node build.mjs && node run.mjs
 
   shell:
-    name: install.sh 语法检查
+    name: install.sh / Wu / blog-doctor 语法检查
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: bash -n deploy/install.sh
-      - run: test -x deploy/install.sh
+      - run: bash -n deploy/install.sh deploy/wu deploy/blog-doctor
+      - run: test -x deploy/install.sh deploy/wu deploy/blog-doctor

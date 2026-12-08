@@ -160,11 +160,28 @@ fn touch_cache(cfg: &Config, sha: &str) {
     }
 }
 
+/// vault.jsonl 单代大小上限（字节）：超过就轮转为 vault.jsonl.1（覆盖旧的 .1）。
+/// 默认 10MB，可用 BLOG_VAULT_MAX_MB 覆盖（1–100）。防止日志写爆小盘。
+fn vault_max_bytes() -> u64 {
+    std::env::var("BLOG_VAULT_MAX_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|mb| mb.clamp(1, 100) * 1024 * 1024)
+        .unwrap_or(10 * 1024 * 1024)
+}
+
 pub fn append_journal(cfg: &Config, line: &Value) {
     let path = upload_root(cfg)
         .parent()
         .map(|p| p.join("vault.jsonl"))
         .unwrap_or_else(|| PathBuf::from("vault.jsonl"));
+    // 日志轮转：超过上限就把当前文件改名为 .1（旧的 .1 丢弃），从空文件继续
+    if let Ok(md) = std::fs::metadata(&path) {
+        if md.len() > vault_max_bytes() {
+            let rotated = path.with_extension("jsonl.1");
+            let _ = std::fs::rename(&path, rotated);
+        }
+    }
     let entry = format!("{line}\n");
     use std::io::Write;
     let _ = std::fs::OpenOptions::new()

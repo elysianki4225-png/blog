@@ -10,14 +10,20 @@
 #   --cf yes|no                域名是否套了 Cloudflare 橙色云（默认交互式询问）
 #   --nip yes|no               无域名时是否使用 随机前缀.IP.nip.io（默认交互式询问）
 #   --reset-password PW        部署后把管理员密码重置为 PW（≥8 位）
-#   --admin-password PW        首次部署使用指定管理员密码（≥8 位，默认随机生成）
+#   --admin-password PW        首次部署使用指定管理员密码（≥8 位；不指定则首次进入 /admin 自选）
 #   --name NAME                博客名字（RSS / 前后台显示，默认“我的博客”）
 #   --update                   已安装时直接走更新流程（保留数据与配置，不询问）
 #   --reinstall                已安装时先卸载再全新安装（数据默认保留；加 --purge 连数据一起删）
-#   --uninstall [--purge]      仅卸载（--purge 连同数据一起删除）
+#   --uninstall                保留卸载：移除程序/服务/Nginx 站点，保留数据(/var/lib/blog)与配置(/etc/blog)
+#   --uninstall --purge        干净卸载：按安装快照移除一切（程序/数据/配置/日志/用户/助手/快捷命令），还原系统
 #   -y, --yes                  全部使用默认值，不交互（已安装→更新，全新→安装；数据绝不自动删除）
 #   -h, --help                 显示帮助
 #
+# 安装时记录「服务器快照」（/var/log/blog-snapshots.jsonl + /etc/blog/snapshots/）：
+#   安装前：dpkg 包清单、nginx 默认站点、现有用户等基线；安装后：新带入的包、创建的路径、域名。
+# 干净卸载依据快照删除博客专属的全部内容并恢复安装前的 nginx 默认站点；保留卸载则只拆程序。
+# 安装完成后，VPS 上输入 `Wu` 回车进入管理控制台：重启 / 状态 / 日志 / 自检修复 / 更新 / 快照 / 卸载 / 重置密码。
+# 日志上限：journald ≤64MB（drop-in + vacuum）；部署/快照日志 ≤4/5MB；vault.jsonl 后端自动 10MB 轮转（BLOG_VAULT_MAX_MB）。
 # 检测到已安装过（存在 /opt/blog、/usr/local/bin/blog-backend、blog 服务或数据目录）时，
 # 脚本会明确提示「更新」还是「卸载并全新安装」；全新 VPS 则直接安装。流程全程带进度条。
 # 过程：依赖安装 → Rust 工具链 → 拉取源码 → 编译后端 → systemd 守护
@@ -40,6 +46,14 @@ NGINX_SITE="/etc/nginx/sites-available/blog"
 NGINX_LINK="/etc/nginx/sites-enabled/blog"
 CRED_FILE="/root/blog-credentials.txt"
 TS="$(date +%Y%m%d%H%M%S)"
+LOG_DIR="/var/log"
+DEPLOY_LOG="${LOG_DIR}/blog-deploy.log"
+APT_LOG="${LOG_DIR}/blog-deploy-apt.log"
+CARGO_LOG="${LOG_DIR}/blog-deploy-cargo.log"
+SNAPSHOT_LOG="${LOG_DIR}/blog-snapshots.jsonl"
+WU_PATH="/usr/local/bin/Wu"
+DOCTOR_PATH="/usr/local/bin/blog-doctor"
+WU_CONF="${CONF_DIR}/wu.conf"
 
 # ---------- 默认值（可被参数/环境变量覆盖） ----------
 OPT_DOMAIN="${BLOG_DOMAIN:-}"
@@ -61,7 +75,7 @@ if [[ -t 1 ]]; then
 else
   C_RESET=""; C_BOLD=""; C_DIM=""; C_RED=""; C_GREEN=""; C_YELLOW=""; C_CYAN=""
 fi
-log()  { printf '%s[%s]%s %s\n' "$C_CYAN" "$(date +%H:%M:%S)" "$C_RESET" "$*"; }
+log()  { printf '%s[%s]%s %s\n' "$C_CYAN" "$(date +%H:%M:%S)" "$C_RESET" "$*"; { mkdir -p "$LOG_DIR" && printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$DEPLOY_LOG"; } 2>/dev/null || true; }
 ok()   { printf '%s  ✔ %s%s\n' "$C_GREEN" "$*" "$C_RESET"; }
 warn() { printf '%s  ⚠ %s%s\n' "$C_YELLOW" "$*" "$C_RESET"; }
 err()  { printf '%s  ✖ %s%s\n' "$C_RED" "$*" "$C_RESET" >&2; }
@@ -99,6 +113,57 @@ heartbeat_run() { # heartbeat_run <显示名> <日志文件> <命令...>
 ASK_TIMEOUT="${BLOG_ASK_TIMEOUT:-180}"
 have_tty() { ( : < /dev/tty ) 2>/dev/null; }
 noninteractive() { [[ $ASSUME_YES -eq 1 ]] || ! have_tty; }
+
+# ---------- 日志截断：任何日志文件都不会增长到爆盘 ----------
+cap_file() { # cap_file <path> <max-bytes>
+  local f="$1" max="$2"
+  [[ -f "$f" ]] || return 0
+  local sz; sz=$(stat -c%s "$f" 2>/dev/null || echo 0)
+  if [[ "$sz" -gt "$max" ]]; then
+    tail -c "$max" "$f" > "${f}.tmp" 2>/dev/null && mv "${f}.tmp" "$f"
+  fi
+}
+
+# ---------- 部署快照（JSONL，append-only） ----------
+append_snapshot() { # append_snapshot <phase> <json-data>
+  cap_file "$SNAPSHOT_LOG" 5242880   # 快照日志自身上限 5MB
+  printf '{"ts":"%s","phase":"%s","data":%s}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" >> "$SNAPSHOT_LOG" 2>/dev/null || true
+}
+
+snapshot_pre() {
+  # 安装前快照：记录系统基线，供「干净卸载」精确还原
+  local snapdir="${CONF_DIR}/snapshots"
+  mkdir -p "$snapdir" && chmod 700 "$CONF_DIR"
+  dpkg-query -W -f='${Package}\n' 2>/dev/null | sort > "$snapdir/pre-pkgs.txt" || : > "$snapdir/pre-pkgs.txt"
+  local default_site="no"
+  [[ -e /etc/nginx/sites-enabled/default || -L /etc/nginx/sites-enabled/default ]] && default_site="yes"
+  local cargo_ok="no"
+  { command -v cargo >/dev/null 2>&1 || [[ -x "${HOME}/.cargo/bin/cargo" ]]; } && cargo_ok="yes"
+  append_snapshot pre "$(printf '{"packages_file":"%s","packages_count":%d,"default_site_enabled":"%s","nginx_installed":"%s","certbot_installed":"%s","rust_installed":"%s","blog_user_existed":"%s","install_dir_existed":"%s"}' \
+    "$snapdir/pre-pkgs.txt" "$(wc -l < "$snapdir/pre-pkgs.txt" | tr -d ' ')" "$default_site" \
+    "$(command -v nginx >/dev/null 2>&1 && echo yes || echo no)" \
+    "$(command -v certbot >/dev/null 2>&1 && echo yes || echo no)" \
+    "$cargo_ok" \
+    "$(id blog >/dev/null 2>&1 && echo yes || echo no)" \
+    "$([[ -d "$INSTALL_DIR" ]] && echo yes || echo no)")"
+}
+
+snapshot_post() {
+  # 安装后快照：新带入的 apt 包、域名、创建的路径清单
+  local snapdir="${CONF_DIR}/snapshots"
+  local newpkgs="[]"
+  if [[ -f "$snapdir/pre-pkgs.txt" ]]; then
+    dpkg-query -W -f='${Package}\n' 2>/dev/null | sort > "$snapdir/post-pkgs.txt"
+    newpkgs=$(comm -13 "$snapdir/pre-pkgs.txt" "$snapdir/post-pkgs.txt" \
+      | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))' 2>/dev/null || echo '[]')
+  fi
+  local paths
+  paths=$(printf '["%s","%s","%s","%s","/etc/systemd/system/%s.service","%s","%s","%s","%s","/usr/local/bin/blog-domain-apply","/etc/sudoers.d/blog-domain-apply"]' \
+    "$BIN_PATH" "$INSTALL_DIR" "$DATA_DIR" "$CONF_DIR" "$SERVICE_NAME" "$NGINX_SITE" "$NGINX_LINK" "$WU_PATH" "$DOCTOR_PATH")
+  append_snapshot post "$(printf '{"domain":"%s","deploy_mode":"%s","new_packages":%s,"created_paths":%s,"data_dir":"%s","env_file":"%s","vault_log_cap_mb":10}' \
+    "${DOMAIN:-}" "$DEPLOY_MODE" "$newpkgs" "$paths" "$DATA_DIR" "$ENV_FILE")"
+}
 
 ask_yn() { # ask_yn "问题" "默认(y/n)" -> 返回 0=yes 1=no
   local question="$1" default="${2:-y}" answer
@@ -140,7 +205,7 @@ banner() {
 EOF
 }
 
-usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
+usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
 
 # ---------- 参数解析 ----------
 while [[ $# -gt 0 ]]; do
@@ -175,14 +240,16 @@ esac
 # 卸载函数（--uninstall 与「卸载并全新安装」共用）
 # =============================================================================
 do_uninstall() {
-  log "开始卸载……"
+  append_snapshot uninstall_keep '{"note":"开始保留卸载"}' 2>/dev/null || true
+  log "开始卸载（保留数据与配置）……"
   systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
   rm -f "/etc/systemd/system/${SERVICE_NAME}.service"
   systemctl daemon-reload || true
   rm -f "$NGINX_SITE" "$NGINX_LINK"
   nginx -t 2>/dev/null && systemctl reload nginx || true
-  rm -f "$BIN_PATH"
+  rm -f "$BIN_PATH" "$WU_PATH" "$DOCTOR_PATH"
   rm -f /usr/local/bin/blog-domain-apply /etc/sudoers.d/blog-domain-apply
+  rm -f "$DEPLOY_LOG" "$APT_LOG" "$CARGO_LOG"
   rm -rf "$INSTALL_DIR"
   rm -rf /etc/ssl/blog   # 本脚本生成的自签源站证书（cf 模式）
   if [[ $PURGE -eq 1 ]]; then
@@ -194,9 +261,91 @@ do_uninstall() {
   fi
 }
 
+# 干净卸载：删除程序 + 配置 + 服务 + 数据 + 日志 + 用户，并按安装快照还原系统状态
+do_clean_uninstall() {
+  log "干净卸载：停止服务并收集快照……"
+  systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
+  rm -f "/etc/systemd/system/${SERVICE_NAME}.service"
+  systemctl daemon-reload || true
+
+  # 先把快照里要用到的信息全部读出来，再删文件
+  local pre_line post_line cert_domain new_pkgs
+  pre_line=$(grep '"phase":"pre"' "$SNAPSHOT_LOG" 2>/dev/null | tail -1)
+  post_line=$(grep '"phase":"post"' "$SNAPSHOT_LOG" 2>/dev/null | tail -1)
+  cert_domain=$(printf '%s' "$post_line" | sed -n 's/.*"domain":"\([^"]*\)".*/\1/p')
+  new_pkgs=$(printf '%s' "$post_line" | python3 -c 'import json,sys
+line = sys.stdin.read().strip()
+try:
+    obj = json.loads(line)
+    print(" ".join(obj.get("data", {}).get("new_packages", [])))
+except Exception:
+    print("")' 2>/dev/null || true)
+
+  local default_site
+  default_site=$(printf '%s' "$pre_line" | sed -n 's/.*"default_site_enabled":"\([a-z]*\)".*/\1/p')
+
+  append_snapshot uninstall_clean '{"note":"开始干净卸载"}'
+
+  # 1) nginx：删博客站点；若安装前系统有默认站点则恢复
+  rm -f "$NGINX_SITE" "$NGINX_LINK"
+  if [[ "$default_site" == "yes" ]] && [[ -f /etc/nginx/sites-available/default ]]; then
+    ln -s /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default 2>/dev/null && ok "已恢复安装前的 nginx 默认站点" || ok "安装前存在默认站点（保留现有 sites-enabled/default）"
+  fi
+  nginx -t >/dev/null 2>&1 && systemctl reload nginx || true
+
+  # 2) 安装期创建的程序/助手/快捷命令
+  rm -f "$BIN_PATH" "$WU_PATH" "$DOCTOR_PATH"
+  rm -f /usr/local/bin/blog-domain-apply /etc/sudoers.d/blog-domain-apply
+  rm -rf "$INSTALL_DIR"
+  rm -rf /etc/ssl/blog          # cf 模式自签源站证书（若创建过）
+  rm -rf /var/www/certbot       # certbot webroot（若创建过）
+  rm -f "$CRED_FILE"
+
+  # 3) Let's Encrypt 域名证书：干净卸载时询问（默认删——这是博客自己的证书）
+  if [[ -n "$cert_domain" && -d "/etc/letsencrypt/live/$cert_domain" ]]; then
+    if noninteractive; then
+      warn "检测到 Let's Encrypt 证书 /etc/letsencrypt/live/${cert_domain}，非交互模式默认保留（certbot delete --cert-name ${cert_domain} 可手动删除）"
+    else
+      if ask_yn "删除 Let's Encrypt 证书 ${cert_domain} 吗？（恢复到安装前状态）" "y"; then
+        certbot delete --cert-name "$cert_domain" --non-interactive >/dev/null 2>&1 && ok "已删除证书 ${cert_domain}" || warn "证书删除失败，请手动执行 certbot delete --cert-name ${cert_domain}"
+      fi
+    fi
+  fi
+
+  # 4) apt：安装期新带入的包，询问是否一并 purge（默认否，避免误伤共享软件）
+  if [[ -n "$new_pkgs" ]]; then
+    warn "本次安装新带入的 apt 包："
+    echo "      $new_pkgs"
+    if ! noninteractive; then
+      if ask_yn "也卸载这些 apt 包吗？（⚠ 与其它软件共享的包会被一并移除）" "n"; then
+        # shellcheck disable=SC2086
+        apt-get purge -y $new_pkgs >/dev/null 2>&1 || warn "部分 apt 包未能卸载"
+        apt-get autoremove -y >/dev/null 2>&1 || true
+        ok "已卸载新带入的 apt 包"
+      fi
+    else
+      warn "非交互模式：apt 包默认保留（不影响干净语义的文件/数据清理）"
+    fi
+  fi
+
+  # 5) 日志（部署日志 / 快照日志）
+  rm -f "$DEPLOY_LOG" "$APT_LOG" "$CARGO_LOG"
+  rm -f "$DATA_DIR"/vault.jsonl*
+
+  # 6) 数据 / 配置 / 系统用户（干净卸载必删）
+  rm -rf "$DATA_DIR" "$CONF_DIR"
+  userdel "$APP_USER" 2>/dev/null || true
+  rm -f "$SNAPSHOT_LOG"
+  ok "干净卸载完成：程序、配置、数据、日志、用户均已移除，系统已恢复到安装前状态。"
+}
+
 if [[ $UNINSTALL -eq 1 ]]; then
   banner
-  do_uninstall
+  if [[ $PURGE -eq 1 ]]; then
+    do_clean_uninstall
+  else
+    do_uninstall
+  fi
   exit 0
 fi
 
@@ -255,6 +404,11 @@ case "$DEPLOY_MODE" in
   update)    ok "模式：更新（保留数据与配置）" ;;
   reinstall) ok "模式：全新安装（已卸载旧版本）" ;;
 esac
+
+# 安装前快照（失败不阻塞部署）
+mkdir -p "${CONF_DIR}/snapshots" 2>/dev/null || true
+chmod 700 "$CONF_DIR" 2>/dev/null || true
+snapshot_pre || warn "安装前快照写入失败（不影响部署）"
 echo
 
 # =============================================================================
@@ -366,16 +520,19 @@ SITE_NAME="${SITE_NAME//$'\n'/}"; SITE_NAME="${SITE_NAME//$'\r'/}"   # Environme
 # =============================================================================
 progress 2 "安装系统依赖（apt）"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq >>/tmp/blog-apt.log 2>&1 &
+mkdir -p "$LOG_DIR"
+: > "$APT_LOG"
+apt-get update -qq >>"$APT_LOG" 2>&1 &
 _aptpid=$!
 while kill -0 "$_aptpid" 2>/dev/null; do printf '\r  %s⏳ apt-get update 进行中……%s' "$C_DIM" "$C_RESET"; sleep 1; done
-wait "$_aptpid" || { tail -n 20 /tmp/blog-apt.log >&2; die "apt-get update 失败，详见 /tmp/blog-apt.log"; }
+wait "$_aptpid" || { tail -n 20 "$APT_LOG" >&2; die "apt-get update 失败，详见 ${APT_LOG}"; }
 printf '\r%*s\r' 50 ''
-heartbeat_run "apt-get install" /tmp/blog-apt.log apt-get install -y -qq \
+heartbeat_run "apt-get install" "$APT_LOG" apt-get install -y -qq \
   ca-certificates curl git openssl sqlite3 sudo \
   build-essential pkg-config libssl-dev \
   nginx certbot python3-certbot-nginx \
-  || { tail -n 20 /tmp/blog-apt.log >&2; die "apt 安装失败，详见 /tmp/blog-apt.log"; }
+  || { tail -n 20 "$APT_LOG" >&2; die "apt 安装失败，详见 ${APT_LOG}"; }
+cap_file "$APT_LOG" 4194304
 ok "系统依赖就绪"
 
 # =============================================================================
@@ -410,9 +567,10 @@ fi
 # =============================================================================
 progress 5 "编译 Rust 后端（release，首次约 3~8 分钟）"
 mkdir -p "$INSTALL_DIR/target"
-: > /tmp/blog-cargo.log
-heartbeat_run "cargo build --release" /tmp/blog-cargo.log bash -c 'cd "$1" && "$2" build --release --locked 2>>/tmp/blog-cargo.log || "$2" build --release' _ "$INSTALL_DIR/backend" "$CARGO_BIN" \
-  || { tail -n 30 /tmp/blog-cargo.log >&2; die "cargo build 失败，详见 /tmp/blog-cargo.log"; }
+: > "$CARGO_LOG"
+heartbeat_run "cargo build --release" "$CARGO_LOG" bash -c 'cd "$1" && "$2" build --release --locked 2>>"$3" || "$2" build --release' _ "$INSTALL_DIR/backend" "$CARGO_BIN" "$CARGO_LOG" \
+  || { tail -n 30 "$CARGO_LOG" >&2; die "cargo build 失败，详见 ${CARGO_LOG}"; }
+cap_file "$CARGO_LOG" 4194304
 cp "$INSTALL_DIR/backend/target/release/blog-backend" "$BIN_PATH"
 chmod 755 "$BIN_PATH"
 ok "后端已编译并安装到 ${BIN_PATH}"
@@ -429,8 +587,11 @@ mkdir -p "$DATA_DIR" "$CONF_DIR"
 chown -R "$APP_USER:$APP_USER" "$DATA_DIR"
 chmod 700 "$CONF_DIR"
 
-# 管理员密码：已有配置则复用；--reset-password 强制重置；首次部署随机生成
+# 管理员密码：已有配置则复用；--reset-password 强制重置；--admin-password 首次指定
+# 全新安装且未指定：不再预生成随机密码 —— 首次进入 /admin 时由面板引导，
+#   可选择「不设置密码直接进入」（持续不安全提醒）或「自动生成密码」。
 GENERATED_PASSWORD=""
+FIRST_RUN_NO_PASSWORD=0
 if [[ -n "$OPT_RESET_PASSWORD" ]]; then
   [[ ${#OPT_RESET_PASSWORD} -ge 8 ]] || die "--reset-password 至少 8 个字符"
   RESET_PW="$OPT_RESET_PASSWORD"
@@ -439,8 +600,7 @@ elif [[ ! -f "$ENV_FILE" ]]; then
     [[ ${#OPT_ADMIN_PASSWORD} -ge 8 ]] || die "--admin-password 至少 8 个字符"
     ADMIN_PW="$OPT_ADMIN_PASSWORD"
   else
-    ADMIN_PW="$(openssl rand -base64 18 | tr -d '=+/' | cut -c1-20)"
-    GENERATED_PASSWORD="$ADMIN_PW"
+    FIRST_RUN_NO_PASSWORD=1
   fi
 fi
 
@@ -535,6 +695,35 @@ if grep -qE '^(ADMIN_PASSWORD|RESET_ADMIN_PASSWORD)=' "$ENV_FILE"; then
   sed -i -E '/^(ADMIN_PASSWORD|RESET_ADMIN_PASSWORD)=/d' "$ENV_FILE"
   ok "已从配置文件移除一次性密码字段（密码已哈希入库）"
 fi
+
+# ---------- 安装 Wu 管理控制台 + blog-doctor 自检工具 ----------
+cat > "$WU_CONF" <<WUCONF
+# Wu 控制台配置 —— 由 install.sh 生成于 ${TS}，勿手改（升级会重写）
+SERVICE_NAME=${SERVICE_NAME}
+INSTALL_DIR=${INSTALL_DIR}
+DATA_DIR=${DATA_DIR}
+CONF_DIR=${CONF_DIR}
+ENV_FILE=${ENV_FILE}
+NGINX_SITE=${NGINX_SITE}
+NGINX_LINK=${NGINX_LINK}
+DEPLOY_LOG=${DEPLOY_LOG}
+SNAPSHOT_LOG=${SNAPSHOT_LOG}
+APP_USER=${APP_USER}
+BIN_PATH=${BIN_PATH}
+DOMAIN=${DOMAIN:-}
+WU_PATH=${WU_PATH}
+DOCTOR_PATH=${DOCTOR_PATH}
+WUCONF
+chmod 600 "$WU_CONF"
+for pair in "wu:${WU_PATH}" "blog-doctor:${DOCTOR_PATH}"; do
+  src="${pair%%:*}"; dst="${pair##*:}"
+  if [[ -f "${INSTALL_DIR}/deploy/${src}" ]]; then
+    install -m 0755 -o root -g root "${INSTALL_DIR}/deploy/${src}" "$dst"
+  else
+    warn "未找到 ${INSTALL_DIR}/deploy/${src}，跳过安装 Wu 组件（不影响博客本身）"
+  fi
+done
+bash -n "$WU_PATH" 2>/dev/null && ok "已安装 Wu 控制台（输入 Wu 回车进入；含自检/日志/卸载菜单）" || warn "Wu 语法校验未通过"
 
 # =============================================================================
 # 第 8 步：Nginx 反代 + HTTPS
@@ -657,15 +846,36 @@ ok "Nginx 已生效"
 } > "$STATE_FILE"
 chmod 600 "$STATE_FILE"
 
+# ---------- 日志上限：journald 硬上限 + 部署日志截断（防小盘被日志写爆） ----------
+mkdir -p /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/50-blog.conf <<'JCONF'
+[Journal]
+SystemMaxUse=64M
+RuntimeMaxUse=32M
+JCONF
+systemctl restart systemd-journald 2>/dev/null || true
+journalctl --vacuum-size=64M >/dev/null 2>&1 || true
+cap_file "$APT_LOG" 4194304
+cap_file "$CARGO_LOG" 4194304
+cap_file "$DEPLOY_LOG" 4194304
+cap_file "$SNAPSHOT_LOG" 5242880
+ok "日志上限已生效（journald ≤64MB；部署/快照日志 ≤4/5MB；vault.jsonl 后端自动 10MB 轮转）"
+
+# ---------- 安装后快照 ----------
+snapshot_post || warn "安装后快照写入失败（不影响使用）"
+
 # =============================================================================
 # 收尾：凭据文件 + 总结
 # =============================================================================
-if [[ -n "$GENERATED_PASSWORD" || -n "${RESET_PW:-}" ]]; then
-  if [[ -n "$GENERATED_PASSWORD" ]]; then
-    PW_LINE="$GENERATED_PASSWORD"          # 随机生成的密码：写入文件方便取用
-  else
-    PW_LINE="（您通过 --reset-password 指定，出于安全未记录）"
-  fi
+PW_LINE=""
+if [[ -n "$GENERATED_PASSWORD" ]]; then
+  PW_LINE="$GENERATED_PASSWORD"          # 随机生成的密码：写入文件方便取用
+elif [[ -n "${RESET_PW:-}" ]]; then
+  PW_LINE="（您通过 --reset-password 指定，出于安全未记录）"
+elif [[ $FIRST_RUN_NO_PASSWORD -eq 1 ]]; then
+  PW_LINE="（首次进入 /admin 选择：不设置密码直接进入 / 自动生成密码）"
+fi
+if [[ -n "$PW_LINE" ]]; then
   umask 077
   {
     echo "博客 · 部署凭据（$(date '+%F %T')）"
@@ -683,11 +893,12 @@ if [[ -n "$GENERATED_PASSWORD" || -n "${RESET_PW:-}" ]]; then
 fi
 
 echo
-progress 8 "完成"
-log "${C_GREEN}${C_BOLD}部署完成！${C_RESET}（模式：$(case "$DEPLOY_MODE" in fresh) echo "全新安装";; update) echo "更新（保留数据）";; *) echo "重装后全新安装";; esac)）"
+log "${C_GREEN}${C_BOLD}部署完成！${C_RESET}（模式：$(case "$DEPLOY_MODE" in fresh) echo "全新安装";; update) echo "更新（保留数据）";; *) echo "重装后全新安装";; esac)） · 输入 Wu 进入管理控制台"
 echo "  ${C_BOLD}博客前台${C_RESET}   ${PUBLIC_BASE_URL}/"
 echo "  ${C_BOLD}管理员面板${C_RESET} ${PUBLIC_BASE_URL}/admin"
 [[ -n "$GENERATED_PASSWORD" ]] && echo "  ${C_BOLD}管理员密码${C_RESET} ${C_YELLOW}${GENERATED_PASSWORD}${C_RESET}  (已保存到 ${CRED_FILE})"
+[[ $FIRST_RUN_NO_PASSWORD -eq 1 ]] && echo "  ${C_BOLD}首次进入 /admin${C_RESET} 可选择：${C_YELLOW}不设置密码直接进入${C_RESET}（持续不安全提示）或 ${C_YELLOW}自动生成密码${C_RESET}"
+[[ $FIRST_RUN_NO_PASSWORD -eq 1 ]] && echo "             （也可以直接手动输入密码登录 —— 设置密码后本提示与横幅即消失）"
 [[ -n "${RESET_PW:-}" ]] && echo "  ${C_BOLD}管理员密码${C_RESET} ${C_YELLOW}已重置为您指定的密码${C_RESET}"
 echo
 echo "  ${C_BOLD}站点名  ${C_RESET} ${SITE_NAME}"
