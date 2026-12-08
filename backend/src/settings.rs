@@ -3,6 +3,8 @@
 //! - 站点名 / 主题主色：`site_name` / `site_accent`（纯文本，供 /api/health 与前端展示）
 //! - 存储：`storage_mode`(disk|telegram) / `tg_bot_token` / `tg_chat_id`（仅服务端可见）
 //! - 首次向导：`setup_completed` = "1"
+//! - 个人资料：`profile_name` / `profile_bio` / `profile_avatar_url`（抽屉展示，空 = 默认：站点名 + 占位简介 + 首字头像）
+//! - 社交链接：`site_social_{github,telegram,email,qq}_{url,on}`（抽屉底部图标；关闭或留空即隐藏）
 //! - 域名：见 domain.rs（`domain_config` JSON）
 
 use crate::{config::{is_hex_color, Config}, db::get_meta, error::AppError};
@@ -56,6 +58,9 @@ pub struct SiteSettingsView {
     pub tg_bot_token_hint: String,
     pub setup_completed: bool,
     pub socials: SocialLinks,
+    pub profile_name: String,
+    pub profile_bio: String,
+    pub profile_avatar_url: String,
 }
 
 /// 四枚社交链接。
@@ -88,6 +93,9 @@ pub struct SiteSettings {
     pub tg_chat_id: String,
     pub setup_completed: bool,
     pub socials: SocialLinks,
+    pub profile_name: String,
+    pub profile_bio: String,
+    pub profile_avatar_url: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,6 +107,10 @@ pub struct UpdateSiteInput {
     pub tg_bot_token: Option<String>,
     pub tg_chat_id: Option<String>,
     pub setup_completed: Option<bool>,
+    pub profile_name: Option<String>,
+    pub profile_bio: Option<String>,
+    /// 空字符串 = 恢复默认头像；允许 /api/media/<sha>.<ext> 内部路径或 http(s):// 外链
+    pub profile_avatar_url: Option<String>,
     pub social_github_url: Option<String>,
     pub social_github_on: Option<bool>,
     pub social_telegram_url: Option<String>,
@@ -155,7 +167,30 @@ pub async fn load(pool: &SqlitePool, cfg: &Config) -> Result<SiteSettings, AppEr
         tg_chat_id: get_meta(pool, "tg_chat_id").await?.unwrap_or_default(),
         setup_completed: get_meta(pool, "setup_completed").await?.as_deref() == Some("1"),
         socials: load_socials(pool).await?,
+        profile_name: get_meta(pool, "profile_name").await?.unwrap_or_default(),
+        profile_bio: get_meta(pool, "profile_bio").await?.unwrap_or_default(),
+        profile_avatar_url: get_meta(pool, "profile_avatar_url").await?.unwrap_or_default(),
     })
+}
+
+/// 头像地址校验：空（恢复默认）| /api/media/<sha>.<ext> | http(s)://（≤300 字符）
+fn validated_avatar(input: &str) -> Result<String, AppError> {
+    let v = input.trim().to_string();
+    if v.is_empty() {
+        return Ok(v);
+    }
+    if v.chars().count() > 300 {
+        return Err(AppError::BadRequest("头像地址过长（最多 300 字符）".into()));
+    }
+    let ok_internal = v.starts_with("/api/media/");
+    let ok_remote = v
+        .find("://")
+        .map(|pos| matches!(&v[..pos], "http" | "https"))
+        .unwrap_or(false);
+    if !ok_internal && !ok_remote {
+        return Err(AppError::BadRequest("头像只支持 /api/media/ 内部路径或 http(s):// 外链（或清空恢复默认）".into()));
+    }
+    Ok(v)
 }
 
 pub fn view(s: &SiteSettings) -> SiteSettingsView {
@@ -176,6 +211,9 @@ pub fn view(s: &SiteSettings) -> SiteSettingsView {
         tg_bot_token_hint: hint,
         setup_completed: s.setup_completed,
         socials: s.socials.clone(),
+        profile_name: s.profile_name.clone(),
+        profile_bio: s.profile_bio.clone(),
+        profile_avatar_url: s.profile_avatar_url.clone(),
     }
 }
 
@@ -212,6 +250,23 @@ pub async fn apply(pool: &SqlitePool, cfg: &Config, input: UpdateSiteInput) -> R
     if let Some(done) = input.setup_completed {
         cur.setup_completed = done;
     }
+    if let Some(name) = input.profile_name {
+        let name = name.trim().to_string();
+        if name.chars().count() > 40 {
+            return Err(AppError::BadRequest("名字最多 40 个字符".into()));
+        }
+        cur.profile_name = name;
+    }
+    if let Some(bio) = input.profile_bio {
+        let bio = bio.trim().to_string();
+        if bio.chars().count() > 140 {
+            return Err(AppError::BadRequest("简介最多 140 个字符".into()));
+        }
+        cur.profile_bio = bio;
+    }
+    if let Some(avatar) = input.profile_avatar_url {
+        cur.profile_avatar_url = validated_avatar(&avatar)?;
+    }
 
     // 页脚社交链接（GitHub / Telegram / 邮箱 / QQ）：可开关、可清空
     macro_rules! social_field {
@@ -240,6 +295,9 @@ pub async fn apply(pool: &SqlitePool, cfg: &Config, input: UpdateSiteInput) -> R
     set_meta(pool, "tg_bot_token", &cur.tg_bot_token).await?;
     set_meta(pool, "tg_chat_id", &cur.tg_chat_id).await?;
     set_meta(pool, "setup_completed", if cur.setup_completed { "1" } else { "0" }).await?;
+    set_meta(pool, "profile_name", &cur.profile_name).await?;
+    set_meta(pool, "profile_bio", &cur.profile_bio).await?;
+    set_meta(pool, "profile_avatar_url", &cur.profile_avatar_url).await?;
     for (key, link) in [
         ("github", &cur.socials.github),
         ("telegram", &cur.socials.telegram),

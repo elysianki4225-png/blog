@@ -53,6 +53,9 @@ const demoSettingsDefaults = {
     email: { url: 'hello@example.com', on: true },
     qq: { url: '', on: false },
   },
+  profile_name: '',
+  profile_bio: '',
+  profile_avatar_url: '',
 };
 export function loadDemoSettings() {
   try {

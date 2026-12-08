@@ -98,6 +98,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/posts/{slug}", get(modules::posts::get_post))
         .route("/api/posts/{slug}/view", post(modules::posts::view_post))
         .route("/api/tags", get(modules::meta::list_tags))
+        .route("/api/stats", get(modules::meta::public_stats))
         .route("/api/posts/{slug}/like", get(modules::likes::get_like).post(modules::likes::toggle_like))
         .route("/api/categories", get(modules::meta::list_categories))
         .route("/api/archive", get(modules::meta::archive))

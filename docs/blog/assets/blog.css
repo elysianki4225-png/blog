@@ -396,3 +396,30 @@
 .social-btn svg { width: 19px; height: 19px; }
 .social-btn:hover { color: var(--md-primary, #0b57d0); border-color: var(--md-primary, #0b57d0); transform: translateY(-2px); }
 .social-btn:focus-visible { outline: 2px solid var(--md-primary, #0b57d0); outline-offset: 2px; }
+
+/* ============ 个人资料块（抽屉头部：头像 + 名字 + 简介 + 统计） ============ */
+.profile-head { position: relative; flex-direction: column; align-items: stretch; gap: 14px; padding-top: 4px; }
+.profile-head .nav-close { position: absolute; top: -4px; right: -4px; }
+.profile-block { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; }
+.profile-avatar {
+  width: 88px; height: 88px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 34px; font-weight: 800; color: #fff;
+  background: linear-gradient(140deg, var(--md-primary) 0%, color-mix(in srgb, var(--md-primary) 45%, #673ab7) 100%);
+  border: 3px solid var(--glass-border);
+  overflow: hidden; user-select: none; line-height: 1;
+}
+.profile-avatar.is-img { background: var(--md-surface-container, rgba(0,0,0,.04)); }
+.profile-avatar-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.profile-name { font-size: 19px; font-weight: 800; letter-spacing: -0.01em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-bio { margin: 0; font-size: 11.5px; color: var(--md-on-surface-variant); line-height: 1.6; max-width: 36ch; }
+.profile-stats {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--glass-border); border-radius: var(--shape-l);
+  background: color-mix(in srgb, var(--md-primary) 5%, transparent);
+  overflow: hidden;
+}
+.pstat { display: flex; flex-direction: column; align-items: center; padding: 9px 4px 10px; gap: 1px; }
+.pstat + .pstat { border-left: 1px solid var(--glass-border); }
+.pstat strong { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--md-primary); line-height: 1.15; }
+.pstat span { font-size: 10.5px; color: var(--md-on-surface-variant); }
