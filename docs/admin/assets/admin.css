@@ -537,3 +537,20 @@ body[data-auth="out"] .admin-shell { display: none; }
 .switch input:checked + .switch-track { background: var(--md-primary); }
 .switch input:checked + .switch-track::after { transform: translateX(18px); }
 .switch input:focus-visible + .switch-track { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+
+/* ============ 个人资料（设置）============ */
+.profile-preview { display: flex; align-items: center; gap: 14px; padding: 12px; border: 1px solid var(--md-outline-variant); border-radius: var(--shape-m); margin: 4px 0 10px; }
+.admin-avatar {
+  flex: none; width: 64px; height: 64px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 24px; font-weight: 800; color: #fff;
+  background: linear-gradient(140deg, var(--md-primary) 0%, color-mix(in srgb, var(--md-primary) 45%, #673ab7) 100%);
+  overflow: hidden; user-select: none; line-height: 1;
+}
+.admin-avatar.is-img { background: var(--md-surface-container, rgba(0,0,0,.05)); }
+.admin-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.profile-preview-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.profile-preview-meta strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar-url-row { display: flex; gap: 8px; align-items: center; }
+.avatar-url-row .field-input { flex: 1; min-width: 0; font-family: var(--md-font-mono, monospace); font-size: 12.5px; }
+@media (max-width: 640px) { .avatar-url-row { flex-wrap: wrap; } .avatar-url-row .field-input { flex-basis: 100%; } }

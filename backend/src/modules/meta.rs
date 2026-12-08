@@ -14,9 +14,20 @@ use axum::{
 /// GET /api/health
 pub async fn health(State(state): State<AppState>) -> impl IntoResponse {
     let loaded = settings::load(&state.pool, &state.cfg).await;
-    let (site_name, accent, socials) = loaded
-        .map(|s| (s.site_name, s.accent, s.socials))
-        .unwrap_or_else(|_| (state.cfg.site_name.clone(), crate::settings::DEFAULT_ACCENT.to_string(), Default::default()));
+    let (site_name, accent, socials, profile) = loaded
+        .map(|s| (
+            s.site_name,
+            s.accent,
+            s.socials,
+            (s.profile_name, s.profile_bio, s.profile_avatar_url),
+        ))
+        .unwrap_or_else(|_| (
+            state.cfg.site_name.clone(),
+            crate::settings::DEFAULT_ACCENT.to_string(),
+            Default::default(),
+            (String::new(), String::new(), String::new()),
+        ));
+    let (profile_name, profile_bio, profile_avatar_url) = profile;
     Json(serde_json::json!({
         "status": "ok",
         "service": "blog-backend",
@@ -24,6 +35,11 @@ pub async fn health(State(state): State<AppState>) -> impl IntoResponse {
         "site_name": site_name,
         "accent": accent,
         "socials": socials,
+        "profile": {
+            "name": profile_name,
+            "bio": profile_bio,
+            "avatar_url": profile_avatar_url,
+        },
     }))
 }
 
@@ -68,4 +84,21 @@ pub async fn list_categories(State(state): State<AppState>) -> Result<impl IntoR
     Ok(Json(serde_json::json!({
         "categories": rows.into_iter().map(|(name, slug, count)| serde_json::json!({ "name": name, "slug": slug, "count": count })).collect::<Vec<_>>(),
     })))
+}
+
+/// GET /api/stats —— 抽屉统计：文章 / 标签 / 分类总数（公开，仅计数）
+pub async fn public_stats(State(state): State<AppState>) -> Result<Json<serde_json::Value>, AppError> {
+    let posts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts WHERE published = 1")
+        .fetch_one(&state.pool)
+        .await?;
+    let tags: i64 = sqlx::query_scalar(
+        "SELECT COUNT(DISTINCT t.id) FROM tags t
+         JOIN post_tags pt ON pt.tag_id = t.id
+         JOIN posts p ON p.id = pt.post_id AND p.published = 1")
+        .fetch_one(&state.pool)
+        .await?;
+    let categories: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM categories")
+        .fetch_one(&state.pool)
+        .await?;
+    Ok(Json(serde_json::json!({ "posts": posts, "tags": tags, "categories": categories })))
 }

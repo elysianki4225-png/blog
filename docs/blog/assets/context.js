@@ -5,11 +5,13 @@
 import { apiHealth } from '../../shared/api.js';
 import { initTheme, toggleTheme, bindDrawer, initSite } from '../../shared/ui.js';
 import { renderSocials } from '../../shared/socials.js';
+import { initProfileUI } from '../../shared/profile.js';
 
 /* ================= 通用初始化 ================= */
 initTheme();
 export const HEALTH = await apiHealth();
 initSite(undefined, HEALTH?.site_name);
+initProfileUI(HEALTH);
 document.querySelectorAll('[data-socials]').forEach((el) =>
   renderSocials(el, HEALTH?.socials, { className: 'social-btn' }));
 document.querySelectorAll('[data-theme-toggle]').forEach((btn) =>

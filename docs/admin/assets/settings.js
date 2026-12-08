@@ -2,12 +2,11 @@
  * 管理员面板 · 设置总览（站点/主题色/存储/域名/密码）
  */
 
-import { api } from '../../shared/api.js';
+import { api, escapeHtml, API_BASE } from '../../shared/api.js';
 import { showSnackbar, confirmDialog, initSite } from '../../shared/ui.js';
 import {
   DEMO, $, loadDemoSettings, saveDemoSettings, DEMO_DOMAIN_DEFAULTS,
 } from './context.js';
-import { escapeHtml } from '../../shared/api.js';
 import {
   accentDraft, siteDraft, setSiteDraft, setAccentDraft, renderSwatches,
   setStoragePill, syncStorageFields, applyAccentEverywhere,
@@ -407,6 +406,121 @@ $('domainApplyBtn')?.addEventListener('click', async () => {
 });
 
 /* ================================================================
+   设置：个人资料（名字 / 简介 / 头像，抽屉展示）
+   ================================================================ */
+const DEFAULT_PROFILE_BIO = '这个博主很懒，什么都没写';
+
+function profileEls() {
+  return {
+    name: $('profileNameInput'), bio: $('profileBioInput'), url: $('profileAvatarUrl'),
+    preview: $('profileAvatarPreview'), previewName: $('profilePreviewName'),
+    previewBio: $('profilePreviewBio'), pill: $('profilePill'), err: $('profileError'),
+  };
+}
+
+function profileValues() {
+  const { name, bio, url } = profileEls();
+  return { name: name?.value.trim() || '', bio: bio?.value.trim() || '', url: url?.value.trim() || '' };
+}
+
+function avatarLetter(displayName) {
+  return (displayName.charAt(0) || '博').toUpperCase();
+}
+
+function setPreviewAvatar(el, url, letter, name) {
+  el.classList.remove('is-img');
+  el.textContent = '';
+  if (url) {
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = name;
+    img.onerror = () => { el.classList.remove('is-img'); el.textContent = letter; };
+    el.classList.add('is-img');
+    el.appendChild(img);
+  } else {
+    el.textContent = letter;
+  }
+}
+
+function refreshProfilePreview() {
+  const { preview, previewName, previewBio, pill } = profileEls();
+  if (!preview) return;
+  const { name, bio, url } = profileValues();
+  const displayName = name || siteDraft.site_name || '我的博客';
+  previewName.textContent = displayName;
+  previewBio.textContent = bio || DEFAULT_PROFILE_BIO;
+  setPreviewAvatar(preview, url, avatarLetter(displayName), displayName);
+  pill.textContent = (name || bio || url) ? '自定义' : '默认';
+}
+
+for (const id of ['profileNameInput', 'profileBioInput', 'profileAvatarUrl']) {
+  $(id)?.addEventListener('input', refreshProfilePreview);
+}
+
+$('profileAvatarClear')?.addEventListener('click', () => {
+  $('profileAvatarUrl').value = '';
+  refreshProfilePreview();
+});
+
+$('profileAvatarPick')?.addEventListener('click', () => {
+  if (DEMO) { showSnackbar('预览模式不支持上传，可直接填图片 URL'); return; }
+  $('profileAvatarFile')?.click();
+});
+
+$('profileAvatarFile')?.addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = ''; // 允许重复选择同一文件
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/uploads`, {
+      method: 'POST', credentials: 'same-origin', body: fd,
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || !data.url) {
+      throw new Error((data && data.error) || `上传失败（${res.status}）`);
+    }
+    $('profileAvatarUrl').value = data.url;
+    refreshProfilePreview();
+    showSnackbar('头像已上传（点「保存个人资料」生效）');
+  } catch (err) {
+    showSnackbar(`头像上传失败：${err.message}`);
+  }
+});
+
+function showProfileError(msg) {
+  const { err } = profileEls();
+  if (!err) return;
+  if (msg) { err.hidden = false; err.textContent = msg; } else { err.hidden = true; err.textContent = ''; }
+}
+
+$('profileSaveBtn')?.addEventListener('click', async () => {
+  const { name, bio, url } = profileValues();
+  if (name.length > 40) { showProfileError('名字最多 40 个字符'); return; }
+  if (bio.length > 140) { showProfileError('简介最多 140 个字符'); return; }
+  if (url && !(/^https?:\/\//i.test(url) || url.startsWith('/api/media/'))) {
+    showProfileError('头像只支持 https?:// 外链或 /api/media/ 内部路径（或清空）');
+    return;
+  }
+  try {
+    if (DEMO) {
+      saveDemoSettings({ profile_name: name, profile_bio: bio, profile_avatar_url: url });
+    } else {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        body: { profile_name: name, profile_bio: bio, profile_avatar_url: url },
+      });
+    }
+    showProfileError(null);
+    refreshProfilePreview();
+    showSnackbar('个人资料已保存');
+  } catch (err) {
+    showProfileError(`保存失败：${err.message}`);
+  }
+});
+
+/* ================================================================
    设置：社交链接（GitHub / Telegram / 邮箱 / QQ）
    ================================================================ */
 const SOCIAL_KEYS = ['github', 'telegram', 'email', 'qq'];
@@ -502,6 +616,11 @@ export async function loadSiteAndAccent() {
     setAccentDraft(s.accent || '#0B57D0', { applyLive: false });
     applyAccentEverywhere(s.accent || '#0B57D0');
     fillSocials(s.socials);
+    const setV = (id, v) => { const el = $(id); if (el) el.value = v || ''; };
+    setV('profileNameInput', s.profile_name);
+    setV('profileBioInput', s.profile_bio);
+    setV('profileAvatarUrl', s.profile_avatar_url);
+    refreshProfilePreview();
     initSite(undefined, s.site_name);
     document.title = `${s.site_name || '我的博客'} · 管理后台`;
     // 向导输入与摘要初始化

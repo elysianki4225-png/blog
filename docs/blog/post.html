@@ -47,27 +47,32 @@
   <div class="shell">
     <!-- 侧边栏（与首页一致） -->
     <aside class="sidebar glass-strong" id="mobileDrawer" aria-label="站点导航">
-      <div class="sidebar-head">
-        <a class="brand" href="./index.html" aria-label="返回首页">
-          <span class="brand-mark" data-brand-letter>博</span>
-          <span class="brand-text">
-            <span class="brand-title" data-site-name>博客</span>
-            <span class="brand-sub" data-site-tagline>Markdown 写作、标签、搜索</span>
-          </span>
-        </a>
+      <div class="sidebar-head profile-head">
         <button class="icon-btn nav-close" id="drawerClose" aria-label="关闭菜单">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
+        <div class="profile-block">
+          <div class="profile-avatar" data-profile-avatar role="img" aria-label="博主头像">博</div>
+          <div class="profile-name" data-profile-name>我的博客</div>
+          <p class="profile-bio" data-profile-bio>这个博主很懒，什么都没写</p>
+        </div>
+        <div class="profile-stats" aria-label="博客统计">
+          <div class="pstat"><strong data-stat="posts">–</strong><span>文章</span></div>
+          <div class="pstat"><strong data-stat="tags">–</strong><span>标签</span></div>
+          <div class="pstat"><strong data-stat="categories">–</strong><span>分类</span></div>
+        </div>
       </div>
       <nav class="nav" aria-label="主导航">
         <p class="nav-label">浏览</p>
         <a class="nav-item" href="./index.html">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
           首页
+          <span class="count" id="navPostCount">…</span>
         </a>
         <a class="nav-item" href="./index.html#tagCloud">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 12 4.8A2 2 0 0 0 10.6 4H6a2 2 0 0 0-2 2v4.6c0 .5.2 1 .6 1.4l8.6 8.6a2 2 0 0 0 2.8 0l4.6-4.6a2 2 0 0 0 0-2.6z"/><circle cx="9" cy="9" r="1.4" fill="currentColor" stroke="none"/></svg>
           标签
+          <span class="count" id="navTagCount">…</span>
         </a>
       </nav>
       <div class="side-footer">

@@ -373,6 +373,39 @@
             <div class="settings-actions"><button class="btn btn-filled" type="submit">保存外观</button></div>
           </form>
 
+          <!-- ── 个人资料（抽屉展示） ── -->
+          <div class="card panel settings-card" id="profileCard">
+            <div class="panel-head"><h2>个人资料</h2><span class="status-pill" id="profilePill">默认</span></div>
+            <p class="muted small tight">显示在博客抽屉顶部（头像 + 名字 + 简介）与统计；留空即用默认占位（站点名 · 首字头像）。</p>
+            <div class="profile-preview">
+              <div class="admin-avatar" id="profileAvatarPreview" aria-hidden="true">博</div>
+              <div class="profile-preview-meta">
+                <strong id="profilePreviewName">我的博客</strong>
+                <span class="muted small" id="profilePreviewBio">这个博主很懒，什么都没写</span>
+              </div>
+            </div>
+            <label class="field">
+              <span class="field-label">名字（最多 40 字，留空 = 用站点名）</span>
+              <input class="field-input" id="profileNameInput" maxlength="40" autocomplete="off" placeholder="我的博客" />
+            </label>
+            <label class="field">
+              <span class="field-label">简介（最多 140 字）</span>
+              <input class="field-input" id="profileBioInput" maxlength="140" autocomplete="off" placeholder="这个博主很懒，什么都没写" />
+            </label>
+            <div class="field">
+              <span class="field-label">头像（留空 = 名字首字默认头像）</span>
+              <div class="avatar-url-row">
+                <input class="field-input" id="profileAvatarUrl" maxlength="300" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://… 或 /api/media/…" />
+                <button class="btn btn-tonal btn-sm" type="button" id="profileAvatarPick">上传图片</button>
+                <input type="file" id="profileAvatarFile" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden />
+                <button class="btn btn-text btn-sm" type="button" id="profileAvatarClear">清空</button>
+              </div>
+              <span class="hint muted small">上传的头像按当前存储方式保存（磁盘 / Telegram）；TG 模式下与图片视频一起存到聊天里。</span>
+            </div>
+            <p class="login-error" id="profileError" role="alert" hidden></p>
+            <div class="settings-actions"><button class="btn btn-filled" type="button" id="profileSaveBtn">保存个人资料</button></div>
+          </div>
+
           <!-- ── 图片与正文存储 ── -->
           <div class="card panel settings-card">
             <div class="panel-head"><h2>图片与正文存储</h2><span class="status-pill" id="storagePill">磁盘</span></div>
