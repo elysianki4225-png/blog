@@ -12,6 +12,7 @@
 #   --reset-password PW        部署后把管理员密码重置为 PW（≥8 位）
 #   --admin-password PW        首次部署使用指定管理员密码（≥8 位；不指定则首次进入 /admin 自选）
 #   --name NAME                博客名字（RSS / 前后台显示，默认“我的博客”）
+#   --backend go|node          后端实现：go（默认，编译单二进制）| node（Node.js ≥22.5，脚本自动装）
 #   --update                   已安装时直接走更新流程（保留数据与配置，不询问）
 #   --reinstall                已安装时先卸载再全新安装（数据默认保留；加 --purge 连数据一起删）
 #   --uninstall                保留卸载：移除程序/服务/Nginx 站点，保留数据(/var/lib/blog)与配置(/etc/blog)
@@ -26,7 +27,7 @@
 # 日志上限：journald ≤64MB（drop-in + vacuum）；部署/快照日志 ≤4/5MB；vault.jsonl 后端自动 10MB 轮转（BLOG_VAULT_MAX_MB）。
 # 检测到已安装过（存在 /opt/blog、/usr/local/bin/blog-backend、blog 服务或数据目录）时，
 # 脚本会明确提示「更新」还是「卸载并全新安装」；全新 VPS 则直接安装。流程全程带进度条。
-# 过程：依赖安装 → Go 工具链 → 拉取源码 → 编译后端 → systemd 守护
+# 过程：依赖安装 → 后端工具链（Go / Node.js，--backend 选择） → 拉取源码 → 编译/安装后端 → systemd 守护
 #      → Nginx 反代 → HTTPS（certbot 自动签发 / CF 自签 / 裸 IP 纯 HTTP）
 # =============================================================================
 
@@ -62,6 +63,7 @@ OPT_NIP="${BLOG_NIP:-ask}"        # ask|yes|no
 OPT_ADMIN_PASSWORD="${BLOG_ADMIN_PASSWORD:-}"
 OPT_RESET_PASSWORD="${BLOG_RESET_PASSWORD:-}"
 OPT_NAME="${BLOG_NAME:-}"
+OPT_BACKEND="${BLOG_BACKEND:-}"   # 空 = 自动（更新时沿用已装的，否则 go）
 ASSUME_YES=0
 UNINSTALL=0
 PURGE=0
@@ -243,7 +245,7 @@ banner() {
 EOF
 }
 
-usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
+usage() { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
 
 # ---------- 参数解析 ----------
 while [[ $# -gt 0 ]]; do
@@ -254,6 +256,7 @@ while [[ $# -gt 0 ]]; do
     --reset-password) OPT_RESET_PASSWORD="${2:?--reset-password 需要一个值}"; shift 2 ;;
     --admin-password) OPT_ADMIN_PASSWORD="${2:?--admin-password 需要一个值}"; shift 2 ;;
     --name)           OPT_NAME="${2:?--name 需要一个值}"; shift 2 ;;
+    --backend)        OPT_BACKEND="${2:?--backend 需要 go|node}"; shift 2 ;;
     --uninstall)      UNINSTALL=1; shift ;;
     --purge)          PURGE=1; shift ;;
     --update)         FORCE_UPDATE=1; shift ;;
@@ -445,6 +448,17 @@ case "$DEPLOY_MODE" in
   reinstall) ok "模式：全新安装（已卸载旧版本）" ;;
 esac
 
+# ---------- 后端实现选择（--backend / BLOG_BACKEND；更新时默认沿用已安装的） ----------
+if [[ -z "$OPT_BACKEND" && -f "$ENV_FILE" ]]; then
+  OPT_BACKEND="$(grep -E '^BLOG_BACKEND=' "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- || true)"
+fi
+OPT_BACKEND="${OPT_BACKEND:-go}"
+case "$OPT_BACKEND" in
+  go|node) ;;
+  *) die "--backend 只能是 go 或 node（收到：${OPT_BACKEND}）" ;;
+esac
+log "后端实现：${OPT_BACKEND}（go=单二进制；node=Node.js 运行时）"
+
 # 安装前快照（失败不阻塞部署）
 mkdir -p "${CONF_DIR}/snapshots" 2>/dev/null || true
 chmod 700 "$CONF_DIR" 2>/dev/null || true
@@ -585,18 +599,54 @@ dpkg --configure -a >/dev/null 2>&1 || true
 # 合并 update + install 为一个进度步骤，避免两个进度条重叠
 {
   apt-get update -qq >>"$APT_LOG" 2>&1 && \
-  apt-get install -y -qq \
-    ca-certificates curl git openssl sqlite3 sudo \
-    golang-go \
-    nginx certbot python3-certbot-nginx \
+  DEPS_PKGS="ca-certificates curl git openssl sqlite3 sudo nginx certbot python3-certbot-nginx"
+  [[ "$OPT_BACKEND" == "go" ]] && DEPS_PKGS="$DEPS_PKGS golang-go"
+  # shellcheck disable=SC2086
+  apt-get install -y -qq $DEPS_PKGS \
     >>"$APT_LOG" 2>&1
 } || { tail -n 30 "$APT_LOG" >&2; die "apt 安装失败（update 或 install 失败），详见 ${APT_LOG}"; }
 cap_file "$APT_LOG" 4194304
 ok "系统依赖就绪"
 
 # =============================================================================
-# 第 3 步：Go 工具链
+# 第 3 步：后端工具链（go → Go；node → Node.js ≥22.5）
 # =============================================================================
+if [[ "$OPT_BACKEND" == "node" ]]; then
+progress 3 "检查 / 安装 Node.js 工具链（需要 >= 22.5）"
+node_version_ok() { # node_version_ok <node二进制> —— 版本 >= 22.5（node:sqlite 需要）
+  local v major minor
+  v="$("$1" --version 2>/dev/null | tr -d 'v')"   # 形如 22.22.3
+  major="${v%%.*}"; minor="${v#*.}"; minor="${minor%%.*}"
+  [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || return 1
+  (( major > 22 || (major == 22 && minor >= 5) ))
+}
+NODE_BIN=""
+if command -v node >/dev/null 2>&1 && node_version_ok "$(command -v node)"; then
+  NODE_BIN="$(command -v node)"
+fi
+if [[ -z "$NODE_BIN" ]]; then
+  log "未检测到满足要求的 Node.js（>= 22.5），安装官方 tarball……"
+  NODE_ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
+  case "$NODE_ARCH" in
+    amd64|x86_64) NODE_ARCH=x64 ;;
+    arm64|aarch64) NODE_ARCH=arm64 ;;
+    *) die "不支持的 CPU 架构：${NODE_ARCH}（Node 官方 tarball 仅 x64/arm64）" ;;
+  esac
+  command -v xz >/dev/null 2>&1 || { export DEBIAN_FRONTEND=noninteractive; apt-get install -y -qq xz-utils >/dev/null 2>&1 || true; }
+  NODE_TAG="$(curl -fsSL --retry 3 --max-time 20 https://nodejs.org/dist/index.json 2>/dev/null \
+    | grep -oE '"version":"v22\.[0-9]+\.[0-9]+"' | head -1 | sed 's/.*:"//;s/"//')"
+  NODE_TAG="${NODE_TAG:-v22.14.0}"   # 兜底：已知存在的 v22 LTS
+  NODE_TARBALL="${NODE_TAG}-linux-${NODE_ARCH}.tar.xz"
+  curl -fsSL --retry 3 "https://nodejs.org/dist/${NODE_TAG}/${NODE_TARBALL}" -o "/tmp/${NODE_TARBALL}" \
+    || die "下载 Node.js 工具链失败（https://nodejs.org/dist/${NODE_TAG}/）"
+  tar -C /usr/local --strip-components=1 -xJf "/tmp/${NODE_TARBALL}" \
+    --wildcards 'bin/*' 'lib/*' 'include/*' 'share/*' || die "解压 Node.js 工具链失败"
+  rm -f "/tmp/${NODE_TARBALL}"
+  NODE_BIN="$(command -v node || echo /usr/local/bin/node)"
+fi
+node_version_ok "$NODE_BIN" || die "Node.js 版本过旧（需要 >= 22.5）：$($NODE_BIN --version)"
+ok "Node.js: $($NODE_BIN --version)"
+else
 progress 3 "检查 / 安装 Go 工具链"
 # backend-go/go.mod 要求 go >= 1.22；Debian 12 apt 的 golang-go 只有 1.19，
 # 版本不足（或缺失）时从官方 tarball 安装到 /usr/local/go（PATH 优先于 apt 旧版）。
@@ -652,6 +702,7 @@ fi
 export GO_BUILD_JOBS
 export GOMAXPROCS="$GO_BUILD_JOBS"
 log "go 编译并行数: ${GO_BUILD_JOBS} (GOMAXPROCS=$GOMAXPROCS)"
+fi   # [[ "$OPT_BACKEND" == "node" ]] else
 
 # =============================================================================
 # 第 4 步：拉取源码
@@ -668,8 +719,9 @@ else
 fi
 
 # =============================================================================
-# 第 5 步：编译 Go 后端
+# 第 5 步：编译 / 安装后端
 # =============================================================================
+if [[ "$OPT_BACKEND" == "go" ]]; then
 progress 5 "编译 Go 后端（release，首次约 1~3 分钟）"
 # GOFLAGS=-mod=mod：仓库不带 go.sum（本地可离线 replace 构建），
 # 服务器首次构建时联网补全 go.sum。
@@ -682,6 +734,29 @@ heartbeat_run "go build" "$GO_BUILD_LOG" bash -c 'cd "$1/backend-go" && exec "$2
 cap_file "$GO_BUILD_LOG" 4194304
 chmod 755 "$BIN_PATH"
 ok "Go 后端已编译并安装到 ${BIN_PATH}"
+else
+progress 5 "安装 Node.js 后端依赖（npm ci）"
+[[ -f "$INSTALL_DIR/backend-node/package.json" ]] || die "未找到 backend-node/package.json（源码不完整）"
+command -v npm >/dev/null 2>&1 || die "npm 未找到（Node.js 官方 tarball 自带 npm；若用系统包请安装 npm）"
+NODE_PATH_DIR="$INSTALL_DIR/backend-node"
+npm_install_deps() { # npm_install_deps [额外 npm 参数]
+  (cd "$NODE_PATH_DIR" && npm ci --omit=dev --no-audit --no-fund "$@")
+}
+if ! heartbeat_run "npm ci" "$GO_BUILD_LOG" bash -c 'cd "$1" && exec npm ci --omit=dev --no-audit --no-fund' _ "$NODE_PATH_DIR" "$GO_BUILD_LOG"; then
+  warn "默认 npm 源安装失败，切换 npmmirror 镜像重试……"
+  heartbeat_run "npm ci (npmmirror)" "$GO_BUILD_LOG" bash -c 'cd "$1" && exec npm ci --omit=dev --no-audit --no-fund --registry=https://registry.npmmirror.com' _ "$NODE_PATH_DIR" "$GO_BUILD_LOG" \
+    || { tail -n 30 "$GO_BUILD_LOG" >&2; die "npm ci 失败，详见 ${GO_BUILD_LOG}"; }
+fi
+cap_file "$GO_BUILD_LOG" 4194304
+# 统一入口包装：Wu / doctor / systemd 全部继续用 ${BIN_PATH}
+cat > "$BIN_PATH" <<WRAP
+#!/bin/sh
+# 博客后端启动包装（node 后端）—— 由 install.sh 生成
+exec ${NODE_BIN} --experimental-sqlite ${INSTALL_DIR}/backend-node/server.js "\$@"
+WRAP
+chmod 755 "$BIN_PATH"
+ok "Node.js 后端已安装（入口 ${BIN_PATH} → backend-node/server.js）"
+fi
 
 # =============================================================================
 # 第 6 步：用户、目录、配置文件（幂等）
@@ -759,6 +834,7 @@ fi
   echo "UPLOAD_DIR=${DATA_DIR}/uploads"
   echo "SECRET_FILE=${DATA_DIR}/secret.key"
   echo "GOLANG_LOG=info"
+  echo "BLOG_BACKEND=${OPT_BACKEND}"
   echo "BLOG_TG_NETWORK=${BLOG_TG_NETWORK}"
   echo "BLOG_TG_DIRECT=${BLOG_TG_DIRECT}"
   if [[ -n "${ADMIN_PW:-}" ]]; then
@@ -806,7 +882,7 @@ ok "已安装 Xray 助手 /usr/local/bin/blog-xray-apply（sudoers 白名单已�
 progress 7 "配置 systemd 服务"
 cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
 [Unit]
-Description=Self-hosted Blog (Rust + SQLite)
+Description=Self-hosted Blog ($( [[ "$OPT_BACKEND" == "node" ]] && echo "Node.js" || echo "Go" ) + SQLite)
 After=network.target
 Wants=network-online.target
 
