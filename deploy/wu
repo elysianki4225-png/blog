@@ -8,7 +8,7 @@
 #   Wu doctor           直接运行自检 & 错误修复
 #   Wu status           服务状态 & 健康检查
 #   Wu restart          重启服务
-#   Wu logs [来源] [行数]  查看日志：来源 backend|deploy|nginx|vault，默认 backend 100 行
+#   Wu logs [来源] [行数] [模式] [关键词]  来源 backend|deploy|nginx|snapshot|vault，默认 backend 100 行 tail
 #   Wu snapshot         查看部署快照摘要
 #   Wu uninstall keep|clean   保留卸载 / 干净卸载
 # =============================================================================
@@ -62,7 +62,7 @@ fmt_header() { # fmt_header <来源名> <说明>
   hr; printf '%s● %s%s · %s%s%s · %s%s%s\n' "$C_BOLD" "$1" "$C_RESET" "$C_DIM" "$2" "$C_RESET" "$C_DIM" "$(date '+%F %T')" "$C_RESET"; hr
 }
 
-show_log_file() { # show_log_file <来源名> <文件> [行数] [模式]
+show_log_file() { # show_log_file <来源名> <文件> [模式] [行数] [关键词]
   local name="$1" file="$2" mode="${3:-tail}" n="${4:-100}" kw="${5:-}"
   fmt_header "$name" "$file"
   [[ -f "$file" ]] || { echo "（文件不存在：$file）"; return; }
@@ -228,7 +228,16 @@ case "${1:-menu}" in
   doctor) "$DOCTOR_PATH" ;;
   status) do_status ;;
   restart) do_restart ;;
-  logs) show_journal "${3:-100}" "${4:-tail}" ;;
+  logs)
+    src="${2:-backend}"; n="${3:-100}"; mode="${4:-tail}"; kw="${5:-}"
+    case "$src" in
+      backend|journal|service) show_journal "$n" "$mode" "$kw" ;;
+      deploy)   show_log_file "部署日志" "$DEPLOY_LOG" "$mode" "$n" "$kw" ;;
+      nginx)    show_log_file "Nginx 错误日志" "/var/log/nginx/error.log" "$mode" "$n" "$kw" ;;
+      snapshot|snap) show_log_file "快照日志" "$SNAPSHOT_LOG" "$mode" "$n" "$kw" ;;
+      vault)    show_log_file "Vault 操作日志" "$DATA_DIR/vault.jsonl" "$mode" "$n" "$kw" ;;
+      *) echo "未知来源：$src（可选 backend|deploy|nginx|snapshot|vault）"; exit 1 ;;
+    esac ;;
   snapshot) show_snapshot ;;
   uninstall)
     if [[ "${2:-}" == "clean" ]]; then
@@ -236,5 +245,5 @@ case "${1:-menu}" in
     else
       bash "$INSTALL_DIR/deploy/install.sh" --uninstall
     fi ;;
-  *) echo "用法：Wu [menu|doctor|status|restart|logs [来源] [行数]|snapshot|uninstall keep|clean]" ;;
+  *) echo "用法：Wu [menu|doctor|status|restart|logs [来源] [行数] [模式] [关键词]|snapshot|uninstall keep|clean]" ;;
 esac

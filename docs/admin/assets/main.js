@@ -5,7 +5,7 @@
 
 import { api } from '../../shared/api.js';
 import { DEMO, bus } from './context.js';
-import { initAuth, setAuth, setInsecureBanner } from './auth.js';
+import { initAuth, setAuth, setInsecureBanner, getDemoInsecure } from './auth.js';
 import './nav.js'; // 侧栏导航绑定（副作用导入）
 import { refreshDashboard } from './dashboard.js';
 import { refreshPosts } from './posts.js';
@@ -26,12 +26,12 @@ async function enterApp() {
   await refreshAll();
   await initSettingsWorkbench().catch((e) => console.warn('设置工作台加载失败：', e));
   await refreshMigrationView().catch((e) => console.warn('迁移卡加载失败：', e));
-  // 无密码不安全横幅：依据 me.passwordless 决定是否持续显示
+  // 无密码不安全横幅：依据 me.passwordless 决定是否持续显示（DEMO 按演示选择走）
   try {
     const me = await api('/api/admin/me');
     setInsecureBanner(Boolean(me?.passwordless));
   } catch {
-    setInsecureBanner(false);
+    setInsecureBanner(DEMO ? getDemoInsecure() : false);
   }
 }
 
