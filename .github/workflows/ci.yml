@@ -2,15 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main, arena/0cae4414-blog] # 临时：仅为回写 Cargo.lock 触发一次
+    branches: [main]
   pull_request:
 
 jobs:
   rust:
     name: cargo check + clippy
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     defaults:
       run:
         working-directory: backend
@@ -36,22 +34,6 @@ jobs:
             done
             exit $code
           fi
-      # 临时：本地无 Rust 工具链，解析后的 Cargo.lock 由 CI 直接回写分支（一次性）
-      - name: 回写解析后的 Cargo.lock
-        if: github.event_name == 'push' && github.ref == 'refs/heads/arena/0cae4414-blog'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add backend/Cargo.lock
-          if git diff --cached --quiet; then
-            echo 'Cargo.lock 无变化'
-            exit 0
-          fi
-          git commit -m 'chore(ci): 回写 Cargo.lock（新增 webauthn-rs 依赖解析结果）'
-          git push origin HEAD:arena/0cae4414-blog
 
   qa:
     name: 前端 jsdom 验收（40 项）
