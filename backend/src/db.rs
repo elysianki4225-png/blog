@@ -311,6 +311,13 @@ pub async fn categories_of_many(
     Ok(map)
 }
 
+/// 进程重启自检：把残留的 running 迁移任务标记为 failed（可重新发起，已完成项幂等不重复迁移）。
+pub async fn recover_interrupted_jobs(pool: &SqlitePool) {
+    let _ = sqlx::query("UPDATE migration_jobs SET status = 'failed', last_error = '进程重启，任务中断；可重新发起，已完成的项不会重复迁移', updated_at = datetime('now') WHERE status = 'running'")
+        .execute(pool)
+        .await;
+}
+
 /// 点赞 IP 哈希 30 天后清空（保留 like_count 不受影响；fp 行继续保障幂等）。
 pub async fn purge_old_ip_hashes(pool: &SqlitePool) {
     let _ = sqlx::query("UPDATE post_likes SET ip_hash = '' WHERE ip_hash != '' AND created_at < datetime('now', '-30 days')")

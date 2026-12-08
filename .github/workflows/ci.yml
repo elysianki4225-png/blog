@@ -36,7 +36,7 @@ jobs:
           fi
 
   qa:
-    name: 前端 jsdom 验收（30 项）
+    name: 前端 jsdom 验收（34 项）
     runs-on: ubuntu-latest
     defaults:
       run:

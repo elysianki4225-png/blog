@@ -298,47 +298,70 @@ function insertMarkdownAtCursor(text) {
   schedulePreview();
   el.focus();
 }
-$('insertImageBtn')?.addEventListener('click', () => imageFileInput?.click());
-imageFileInput?.addEventListener('change', () => {
-  const file = imageFileInput.files?.[0];
-  if (!file) return;
-  if (file.size > 8 * 1024 * 1024) { showSnackbar('单张图片不能超过 8MB'); imageFileInput.value = ''; return; }
-  const alt = escapeMdAlt(file.name.replace(/\.[^.]+$/, ''));
 
-  if (DEMO) {
-    const reader = new FileReader();
-    reader.onload = () => insertMarkdownAtCursor(`![${alt}](${reader.result})`);
-    reader.onerror = () => showSnackbar('读取图片失败');
-    reader.readAsDataURL(file);
-    imageFileInput.value = '';
-    return;
-  }
+const imageFileInput = $('imageFileInput');
+const videoFileInput = $('videoFileInput');
+const uploadProgress = $('uploadProgress');
+const uploadProgressBar = $('uploadProgressBar');
 
-  const fd = new FormData();
-  fd.append('file', file);
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST', `${API_BASE}/api/admin/uploads`);
-  xhr.withCredentials = true;
-  uploadProgress.hidden = false;
-  uploadProgressBar.style.width = '4%';
-  xhr.upload.addEventListener('progress', (e) => {
-    if (e.lengthComputable) uploadProgressBar.style.width = `${Math.max(6, Math.round((e.loaded / e.total) * 100))}%`;
-  });
-  xhr.addEventListener('load', () => {
-    uploadProgress.hidden = true;
-    let data = null;
-    try { data = JSON.parse(xhr.responseText); } catch { /* keep null */ }
-    if (xhr.status >= 200 && xhr.status < 300 && data?.url) {
-      insertMarkdownAtCursor(`![${alt}](${data.url})`);
-      showSnackbar('图片已插入（密文存储）');
-    } else {
-      showSnackbar(`上传失败：${data?.error || `HTTP ${xhr.status}`}`);
+/** 通用媒体上传（图片 ≤8MB / 视频 ≤19MB）：插入 Markdown（图片）或 <video> 标签（视频） */
+function bindMediaUpload({ input, kind }) {
+  if (!input) return;
+  const isVideo = kind === 'video';
+  const maxBytes = isVideo ? 19 * 1024 * 1024 : 8 * 1024 * 1024;
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    if (file.size > maxBytes) {
+      showSnackbar(isVideo ? '单个视频不能超过 19MB（MP4 / WebM）' : '单张图片不能超过 8MB');
+      input.value = '';
+      return;
     }
+    const alt = escapeMdAlt(file.name.replace(/\.[^.]+$/, '')) || (isVideo ? '视频' : '图片');
+    const markdownFor = (url) => isVideo
+      ? `\n<video controls playsinline preload="metadata" src="${url}"></video>\n`
+      : `![${alt}](${url})`;
+
+    if (DEMO) {
+      const reader = new FileReader();
+      reader.onload = () => insertMarkdownAtCursor(markdownFor(reader.result));
+      reader.onerror = () => showSnackbar('读取文件失败');
+      reader.readAsDataURL(file);
+      input.value = '';
+      return;
+    }
+
+    const fd = new FormData();
+    fd.append('file', file);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}/api/admin/uploads`);
+    xhr.withCredentials = true;
+    if (uploadProgress) uploadProgress.hidden = false;
+    if (uploadProgressBar) uploadProgressBar.style.width = '4%';
+    xhr.upload.addEventListener('progress', (e) => {
+      if (uploadProgressBar && e.lengthComputable) uploadProgressBar.style.width = `${Math.max(6, Math.round((e.loaded / e.total) * 100))}%`;
+    });
+    xhr.addEventListener('load', () => {
+      if (uploadProgress) uploadProgress.hidden = true;
+      let data = null;
+      try { data = JSON.parse(xhr.responseText); } catch { /* keep null */ }
+      if (xhr.status >= 200 && xhr.status < 300 && data?.url) {
+        insertMarkdownAtCursor(markdownFor(data.url));
+        showSnackbar(isVideo ? '视频已插入（密文存储）' : '图片已插入（密文存储）');
+      } else {
+        showSnackbar(`上传失败：${data?.error || `HTTP ${xhr.status}`}`);
+      }
+    });
+    xhr.addEventListener('error', () => { if (uploadProgress) uploadProgress.hidden = true; showSnackbar('上传失败：网络错误'); });
+    xhr.send(fd);
+    input.value = '';
   });
-  xhr.addEventListener('error', () => { uploadProgress.hidden = true; showSnackbar('上传失败：网络错误'); });
-  xhr.send(fd);
-  imageFileInput.value = '';
-});
+}
+
+$('insertImageBtn')?.addEventListener('click', () => imageFileInput?.click());
+$('insertVideoBtn')?.addEventListener('click', () => videoFileInput?.click());
+bindMediaUpload({ input: imageFileInput, kind: 'image' });
+bindMediaUpload({ input: videoFileInput, kind: 'video' });
 
 /* 列表页「编辑」按钮通过总线请求打开编辑器（避免 posts ↔ editor 循环依赖） */
 bus.addEventListener('admin:open-editor', (e) => openEditor(e.detail?.id));

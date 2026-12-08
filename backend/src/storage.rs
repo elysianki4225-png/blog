@@ -36,7 +36,18 @@ fn ext_of(content_type: &str) -> Option<&'static str> {
         "image/gif" => Some("gif"),
         "image/webp" => Some("webp"),
         "image/avif" => Some("avif"),
+        "video/mp4" => Some("mp4"),
+        "video/webm" => Some("webm"),
         _ => None,
+    }
+}
+
+/// 媒体类型分档：图片 ≤ 8MB；视频 ≤ 19MB（为 20MB 的 TG getFile 上限留余量）
+fn media_limit(content_type: &str) -> (&'static str, u64) {
+    if content_type.starts_with("video/") {
+        ("视频", 19 * 1024 * 1024)
+    } else {
+        ("图片", 8 * 1024 * 1024)
     }
 }
 
@@ -48,10 +59,88 @@ pub fn post_key(master: &[u8; crypto::KEY_LEN]) -> [u8; crypto::KEY_LEN] {
     crypto::derive_key(master, b"blog-post-v1")
 }
 
-fn upload_root(cfg: &Config) -> PathBuf { PathBuf::from(&cfg.upload_dir) }
+/// TG Bot API：getFile 回源下载上限 20MB（超过即使上传成功也无法读取）。
+/// 媒体迁移的「可迁移」门槛按这个执行；sendDocument 上传上限 50MB，这里不用。
+pub const TG_DOWNLOAD_MAX: i64 = 20 * 1024 * 1024;
+/// 单篇正文镜像上传上限（sendDocument）。
+pub const TG_UPLOAD_MAX: i64 = 50 * 1024 * 1024;
+
+pub(crate) fn upload_root(cfg: &Config) -> PathBuf { PathBuf::from(&cfg.upload_dir) }
 pub(crate) fn cache_dir(cfg: &Config) -> PathBuf { PathBuf::from(&cfg.upload_dir).join("cache") }
 pub(crate) fn cache_file(cfg: &Config, sha: &str) -> PathBuf { cache_dir(cfg).join(format!("{sha}.bin")) }
 pub(crate) fn disk_file(cfg: &Config, sha: &str) -> PathBuf { upload_root(cfg).join(format!("{sha}.bin")) }
+
+/// TG 缓存上限（LRU，按 mtime 最旧先删）。
+/// 默认 256MB（5G 小盘友好）；可用 BLOG_CACHE_MAX_MB 覆盖（16–4096）。
+pub(crate) fn cache_cap_bytes() -> u64 {
+    std::env::var("BLOG_CACHE_MAX_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|mb| mb.clamp(16, 4096) * 1024 * 1024)
+        .unwrap_or(256 * 1024 * 1024)
+}
+
+/// 把缓存目录裁剪到上限以内（按 mtime 从旧到新删除）。
+pub fn evict_cache_to_cap(cfg: &Config) {
+    let cap = cache_cap_bytes();
+    let dir = cache_dir(cfg);
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path();
+            if !path.is_file() {
+                return None;
+            }
+            let md = e.metadata().ok()?;
+            Some((path, md.len(), md.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH)))
+        })
+        .collect();
+    let total: u64 = files.iter().map(|f| f.1).sum();
+    if total <= cap {
+        return;
+    }
+    files.sort_by_key(|f| f.2);
+    let mut remaining = total;
+    for (path, size, _) in files {
+        if remaining <= cap {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            remaining -= size;
+        }
+    }
+}
+
+/// 写缓存并立即裁剪到上限（TG 模式下缓存无限增长会撑爆小盘）。
+pub(crate) fn write_cache(cfg: &Config, sha: &str, cipher: &[u8]) -> std::io::Result<()> {
+    std::fs::create_dir_all(cache_dir(cfg))?;
+    std::fs::write(cache_file(cfg, sha), cipher)?;
+    evict_cache_to_cap(cfg);
+    Ok(())
+}
+
+/// 文件系统可用字节数（Linux df -B1）；失败或非 GNU df 返回 None。
+pub(crate) fn disk_free_bytes(path: &std::path::Path) -> Option<u64> {
+    let out = std::process::Command::new("df").arg("-B1").arg(path).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().last()?;
+    // Filesystem 1B-blocks Used Available Use% Mounted on → Available 是第 4 列
+    line.split_whitespace().nth(3)?.parse::<u64>().ok()
+}
+
+/// LRU：读命中时刷新缓存文件 mtime（set_modified 失败可忽略）。
+fn touch_cache(cfg: &Config, sha: &str) {
+    if let Ok(f) = std::fs::File::options().write(true).open(cache_file(cfg, sha)) {
+        let _ = f.set_modified(std::time::SystemTime::now());
+    }
+}
 
 pub fn append_journal(cfg: &Config, line: &Value) {
     let path = upload_root(cfg)
@@ -146,9 +235,10 @@ impl MediaStore {
 
     /// 存储一张图片（已校验 content-type、大小）。
     pub async fn store(&self, bytes: &[u8], content_type: &str) -> Result<StoredMedia, AppError> {
-        let ext = ext_of(content_type).ok_or_else(|| AppError::BadRequest("仅支持 PNG / JPEG / GIF / WebP / AVIF".into()))?;
-        if bytes.len() > 8 * 1024 * 1024 {
-            return Err(AppError::BadRequest("单张图片不能超过 8MB".into()));
+        let ext = ext_of(content_type).ok_or_else(|| AppError::BadRequest("仅支持 PNG / JPEG / GIF / WebP / AVIF 图片与 MP4 / WebM 视频".into()))?;
+        let (kind_label, limit) = media_limit(content_type);
+        if bytes.len() as u64 > limit {
+            return Err(AppError::BadRequest(format!("单个{kind_label}不能超过 {}MB", limit / 1024 / 1024)));
         }
         let sha = crypto::sha256_hex(bytes);
 
@@ -174,8 +264,8 @@ impl MediaStore {
                 if s.tg_bot_token.is_empty() || s.tg_chat_id.is_empty() {
                     return Err(AppError::BadRequest("Telegram 存储未配置 Bot Token / Chat ID".into()));
                 }
-                // 先写本地缓存（加密），TG 失败不丢图
-                std::fs::write(cache_file(&self.cfg, &sha), &cipher).map_err(AppError::internal)?;
+                // 先写本地缓存（加密），TG 失败不丢图；写完裁剪到缓存上限
+                write_cache(&self.cfg, &sha, &cipher).map_err(AppError::internal)?;
                 match tg_send_document(&s.tg_bot_token, &s.tg_chat_id, &format!("{sha}.bin"), cipher.clone(), &format!("blog-media:{sha}")).await {
                     Ok((file_id, message_id)) => {
                         append_journal(&self.cfg, &json!({"kind":"media","sha256":sha,"file_id":file_id,"message_id":message_id,"ts":unix_now()}));
@@ -222,6 +312,7 @@ impl MediaStore {
             _ => {
                 // telegram：先本地缓存，miss 再 getFile 回源并回填
                 if let Ok(bytes) = std::fs::read(cache_file(&self.cfg, sha256)) {
+                    touch_cache(&self.cfg, sha256);
                     bytes
                 } else {
                     let s = self.storage_mode().await?;
@@ -230,8 +321,7 @@ impl MediaStore {
                         return Err(AppError::Gone);
                     }
                     let bytes = tg_download(&s.tg_bot_token, &file_id).await?;
-                    std::fs::create_dir_all(cache_dir(&self.cfg)).ok();
-                    let _ = std::fs::write(cache_file(&self.cfg, sha256), &bytes);
+                    let _ = write_cache(&self.cfg, sha256, &bytes);
                     bytes
                 }
             }

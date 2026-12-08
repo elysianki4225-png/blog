@@ -9,6 +9,8 @@
 - 亮 / 暗双主题、响应式（手机抽屉侧边栏，桌面高密度布局）
 - 管理员面板：仪表盘、Markdown 写作、文章管理、修改密码
 - argon2 密码哈希、HttpOnly 会话（7 天可吊销）、登录限流、ammonia 白名单渲染 Markdown
+- 排序（最新/最热/最早）、标签/分类/按月归档过滤、匿名点赞、磁盘 ↔ TG 加密存储双向迁移（带预检与断线续跑）
+- v0.3 数据迁移的 5GB 小盘方案见 [docs/存储与迁移.md](docs/存储与迁移.md)（预检 / 20MB 上限 / LRU 缓存 / 后台任务 / 双向「不迁移」清单）
 
 ## 架构
 
@@ -49,9 +51,9 @@ backend/                   # Rust 后端（axum + sqlx/SQLite）
       settings.rs uploads.rs domain.rs                 #   站点设置 / 图片上传+媒体读取 / 域名应用
       admin/                                           #   管理端按领域拆分
         session.rs posts.rs categories.rs stats.rs password.rs helpers.rs
-  migrations/            #   0001..0007 自动迁移
+  migrations/            #   0001..0008 自动迁移
 deploy/install.sh        # 一键部署脚本（Ubuntu / Debian）
-qa/                      # jsdom 前端验收（CI 跑 30 项）
+qa/                      # jsdom 前端验收（CI 跑 34 项）
 ```
 
 ## 一键部署
