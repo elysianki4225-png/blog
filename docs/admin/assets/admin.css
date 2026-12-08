@@ -554,3 +554,24 @@ body[data-auth="out"] .admin-shell { display: none; }
 .avatar-url-row { display: flex; gap: 8px; align-items: center; }
 .avatar-url-row .field-input { flex: 1; min-width: 0; font-family: var(--md-font-mono, monospace); font-size: 12.5px; }
 @media (max-width: 640px) { .avatar-url-row { flex-wrap: wrap; } .avatar-url-row .field-input { flex-basis: 100%; } }
+
+/* ============ Telegram 代理（设置）============ */
+.tg-proxy-fieldset { border: none; padding: 0; margin: 0; }
+.proxy-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 4px 0 10px; }
+@media (max-width: 720px) { .proxy-modes { grid-template-columns: 1fr; } }
+.proxy-mode { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid var(--md-outline-variant); border-radius: var(--shape-m); cursor: pointer; font-size: 13px; }
+.proxy-mode:has(input:checked) { border-color: var(--md-primary); background: color-mix(in srgb, var(--md-primary) 8%, transparent); }
+.tg-proxy-status { display: grid; gap: 6px; margin: 8px 0 12px; padding: 10px 12px; border-radius: var(--shape-m); background: var(--md-surface-container-low, rgba(0,0,0,.03)); border: 1px solid var(--md-outline-variant); }
+.tg-proxy-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+.tg-proxy-row > span { color: var(--md-on-surface-variant); }
+.tg-badge { font-variant-numeric: tabular-nums; font-weight: 700; }
+.tg-badge.ok { color: #146c2e; }
+.tg-badge.bad { color: var(--md-error, #b3261e); }
+.tg-badge.warn { color: #8a4b00; }
+.tg-proxy-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: var(--shape-m); border: 1px solid color-mix(in srgb, #f59e0b 55%, transparent); background: color-mix(in srgb, #f59e0b 14%, transparent); font-size: 12.5px; margin: 8px 0; }
+.tg-proxy-banner-actions { display: flex; gap: 6px; flex: none; }
+.xray-box { border: 1px dashed var(--md-outline-variant); border-radius: var(--shape-m); padding: 12px; display: grid; gap: 8px; margin-top: 4px; }
+.xray-box-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.xray-disclaimer { display: flex; gap: 10px; align-items: flex-start; font-size: 11px; line-height: 1.65; padding: 10px; border-radius: var(--shape-s); background: var(--md-surface-container, rgba(0,0,0,.04)); color: var(--md-on-surface-variant); cursor: pointer; }
+.xray-disclaimer input { margin-top: 2px; flex: none; }
+.mono, textarea.mono, input.mono { font-family: var(--font-mono, ui-monospace, monospace) !important; }

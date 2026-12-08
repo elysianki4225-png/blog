@@ -69,7 +69,7 @@ pub async fn test_telegram(
     if token.is_empty() || chat_id.is_empty() {
         return Err(AppError::BadRequest("请填写 Bot Token 和 Chat ID".into()));
     }
-    let (bot, chat) = storage::tg_probe(&token, &chat_id).await?;
+    let (bot, chat) = storage::tg_probe(&state.pool, &token, &chat_id).await?;
     Ok(Json(json!({ "ok": true, "bot": bot, "chat": chat })))
 }
 

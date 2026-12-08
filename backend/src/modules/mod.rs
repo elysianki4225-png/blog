@@ -10,3 +10,4 @@ pub mod migrate;
 pub mod posts;
 pub mod settings;
 pub mod uploads;
+pub mod xray;

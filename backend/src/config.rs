@@ -27,6 +27,10 @@ pub struct Config {
     pub admin_password: Option<String>,
     /// 非空时，启动即把明文密码设为新的管理员密码（用于部署脚本 --reset-password）。
     pub reset_admin_password: Option<String>,
+    /// 部署脚本探测到的服务器所在地（cn | intl | unknown）。仅用于管理员 UI 提示，TG 代理仍按需由你配置。
+    pub tg_network: String,
+    /// 部署脚本探测到的 Telegram 直连结果（ok | fail | unknown）。仅用于管理员 UI 提示。
+    pub tg_direct: String,
 }
 
 /// #RRGGBB 校验。
@@ -83,6 +87,17 @@ impl Config {
             .ok()
             .filter(|s| !s.is_empty());
 
+        let tg_network = std::env::var("BLOG_TG_NETWORK")
+            .map(|v| v.trim().to_lowercase())
+            .ok()
+            .filter(|v| matches!(v.as_str(), "cn" | "intl" | "unknown"))
+            .unwrap_or_else(|| "unknown".to_string());
+        let tg_direct = std::env::var("BLOG_TG_DIRECT")
+            .map(|v| v.trim().to_lowercase())
+            .ok()
+            .filter(|v| matches!(v.as_str(), "ok" | "fail" | "unknown"))
+            .unwrap_or_else(|| "unknown".to_string());
+
         Self {
             bind,
             database_url,
@@ -95,6 +110,8 @@ impl Config {
             cookie_secure,
             admin_password,
             reset_admin_password,
+            tg_network,
+            tg_direct,
         }
     }
 }

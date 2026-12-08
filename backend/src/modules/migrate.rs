@@ -474,10 +474,10 @@ async fn media_to_tg(pool: &sqlx::SqlitePool, cfg: &std::sync::Arc<crate::config
             job_tick(pool, job_id, false, Some(format!("写缓存失败：{e}")), size).await; continue;
         }
         let cache_path = cache_file(cfg, &sha);
-        match tg_send_document(&s.tg_bot_token, &s.tg_chat_id, &format!("{sha}.bin"), cipher, &format!("blog-media:{sha}")).await {
+        match tg_send_document(pool, &s.tg_bot_token, &s.tg_chat_id, &format!("{sha}.bin"), cipher, &format!("blog-media:{sha}")).await {
             Ok((file_id, message_id)) => {
                 // getFile 校验可下载
-                let verify = tg_api(&s.tg_bot_token, "getFile", None, Some(vec![("file_id", file_id.clone())])).await;
+                let verify = tg_api(pool, &s.tg_bot_token, "getFile", None, Some(vec![("file_id", file_id.clone())])).await;
                 if verify.is_err() {
                     let _ = std::fs::remove_file(&cache_path);
                     job_tick(pool, job_id, false, Some("getFile 校验失败".into()), size).await; continue;
@@ -544,7 +544,7 @@ async fn media_to_disk(pool: &sqlx::SqlitePool, cfg: &std::sync::Arc<crate::conf
                 if file_id.is_empty() || s.tg_bot_token.is_empty() {
                     None
                 } else {
-                    match tg_download(&s.tg_bot_token, &file_id).await {
+                    match tg_download(pool, &s.tg_bot_token, &file_id).await {
                         Ok(b) => Some(b),
                         Err(e) => { job_tick(pool, job_id, false, Some(e.to_string()), size).await; None }
                     }
@@ -572,7 +572,7 @@ async fn media_to_disk(pool: &sqlx::SqlitePool, cfg: &std::sync::Arc<crate::conf
         // 尽力删 TG 消息（真正的「搬走」）；失败只记日志不阻塞
         if let Some(msg_id) = reference.split(':').nth(1).and_then(|v| v.parse::<i64>().ok()) {
             if msg_id > 0 && !s.tg_bot_token.is_empty() {
-                let _ = tg_api(&s.tg_bot_token, "deleteMessage", None, Some(vec![("chat_id", s.tg_chat_id.clone()), ("message_id", msg_id.to_string())])).await;
+                let _ = tg_api(pool, &s.tg_bot_token, "deleteMessage", None, Some(vec![("chat_id", s.tg_chat_id.clone()), ("message_id", msg_id.to_string())])).await;
             }
         }
         append_journal(cfg, &json!({"kind":"migration","dir":"media_to_disk","sha256":sha}));
@@ -595,7 +595,7 @@ async fn posts_mirror(pool: &sqlx::SqlitePool, cfg: &std::sync::Arc<crate::confi
             job_skip(pool, job_id, size).await;
             continue;
         }
-        match tg_send_document(&s.tg_bot_token, &s.tg_chat_id, &format!("post-{slug}.enc"), cipher, &format!("blog-post:{slug}:{updated_at}")).await {
+        match tg_send_document(pool, &s.tg_bot_token, &s.tg_chat_id, &format!("post-{slug}.enc"), cipher, &format!("blog-post:{slug}:{updated_at}")).await {
             Ok((file_id, message_id)) => {
                 sqlx::query("UPDATE posts SET tg_file_id = ?, tg_message_id = ?, tg_synced = 1 WHERE id = ?")
                     .bind(&file_id).bind(message_id).bind(id).execute(pool).await?;

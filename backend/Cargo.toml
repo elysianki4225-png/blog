@@ -20,7 +20,7 @@ ammonia = "4"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 thiserror = "2"
-reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "socks"] }
 aes-gcm = "0.10"
 sha2 = "0.10"
 webauthn-rs = "0.6"

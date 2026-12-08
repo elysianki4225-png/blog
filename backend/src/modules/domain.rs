@@ -154,7 +154,7 @@ pub async fn domain_apply(
     }
 }
 
-fn write_private(path: &std::path::Path, content: &str, mode: u32) -> Result<(), AppError> {
+pub(crate) fn write_private(path: &std::path::Path, content: &str, mode: u32) -> Result<(), AppError> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut opts = std::fs::OpenOptions::new();
     opts.create(true).truncate(true).write(true).mode(mode);

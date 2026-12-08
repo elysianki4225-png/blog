@@ -1,0 +1,241 @@
+#!/usr/bin/env bash
+# =============================================================================
+# blog-xray-apply —— 管理面板「Telegram 代理 / Xray」的特权助手（root 执行）
+#
+# 安全模型（与 blog-domain-apply 相同）：
+#   - 唯一入口：管理面板后端以低权限用户调用 `sudo -n /usr/local/bin/blog-xray-apply <request.json>`
+#   - sudoers 只放行这一条命令 + 这一个请求文件路径
+#   - 本脚本不信任请求内容：所有关键项重新校验；失败写 xray-result.json 并退出非零
+#
+# 支持的 action（request JSON）：
+#   install   { action, staged_config, socks_port }
+#     - 下载/校验并安装 Xray 到 /usr/local/bin/xray
+#     - 写入 /usr/local/etc/xray/config.json（0600，仅 root 可读）
+#     - 安装/重启专属单元 xray.service（NoNewPrivileges/PrivateTmp/ProtectSystem=full）
+#     - 存活检查 127.0.0.1:socks_port → 回报 { ok, port, version }
+#   uninstall { action }
+#     - 停用并删除 xray.service、/usr/local/bin/xray、/usr/local/etc/xray/config.json
+#     - 不碰其它任何文件
+# =============================================================================
+
+set -euo pipefail
+
+STATE_DIR="${XRAY_STATE_DIR:-/var/lib/blog}"
+RESULT="${STATE_DIR}/xray-result.json"
+REQUEST="${1:-}"
+BIN_DST="/usr/local/bin/xray"
+CONF_DIR="/usr/local/etc/xray"
+CONF_DST="${CONF_DIR}/config.json"
+UNIT="/etc/systemd/system/xray.service"
+
+log() { printf '[blog-xray-apply] %s\n' "$*" >&2; }
+
+write_result() {  # write_result true|false [error] [port] [version] [log-tail]
+  local ok="$1" err="${2:-}" port="${3:-}" version="${4:-}" tail_log="${5:-}"
+  python3 - "$RESULT" "$ok" "$err" "$port" "$version" "$tail_log" <<'PY'
+import json, sys, time
+path, ok, err, port, version, tail = sys.argv[1:7]
+payload = {"ok": ok == "true", "appliedAt": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())}
+if port:
+    payload["port"] = int(port)
+if version:
+    payload["version"] = version
+if ok == "true":
+    payload["message"] = "已安装并启用（127.0.0.1 SOCKS5）" if port else "已卸载"
+else:
+    payload["error"] = err
+    if tail:
+        payload["log"] = tail[-2000:]
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(payload, f, ensure_ascii=False, indent=2)
+PY
+  chmod 644 "$RESULT" 2>/dev/null || true
+}
+
+fail() {  # fail "错误信息"
+  local msg="$1"
+  write_result false "$msg" "${REQ_PORT:-}" "" "${LOG_TAIL:-}"
+  exit 1
+}
+
+TMPDIR=""
+trap 'rm -rf "${TMPDIR:-/nonexistent}"; rm -f /tmp/blog-xray-apply.env /tmp/blog-xray-apply.log' EXIT
+: > /tmp/blog-xray-apply.log 2>/dev/null || true
+LOG_TAIL=""
+note() { log "$*"; LOG_TAIL+=$'\n'"$*"; }
+
+# ---------- 0. 入参与请求文件 ----------
+[[ $EUID -eq 0 ]] || { log "必须以 root 运行"; exit 2; }
+[[ -n "$REQUEST" && -f "$REQUEST" ]] || { log "请求文件不存在：${REQUEST:-未给出}"; exit 2; }
+case "$REQUEST" in "$STATE_DIR"/*) ;; *) log "请求文件必须位于 ${STATE_DIR}"; exit 2 ;; esac
+
+python3 - "$REQUEST" > /tmp/blog-xray-apply.env <<'PY'
+import json, sys
+req = json.load(open(sys.argv[1], encoding="utf-8"))
+def s(v):
+    return "" if v is None else str(v).replace("\n", " ").replace("\r", " ")
+def q(v):  # 单引号包裹 + 内部转义，杜绝 shell 注入
+    return "'" + str(v).replace("'", "'\\''") + "'"
+print("REQ_ACTION=" + q(s(req.get("action"))))
+print("REQ_PORT=" + q(s(req.get("socks_port"))))
+print("REQ_STAGED=" + q(s(req.get("staged_config"))))
+PY
+# shellcheck source=/dev/null
+. /tmp/blog-xray-apply.env
+trap 'rm -f /tmp/blog-xray-apply.env /tmp/blog-xray-apply.log' EXIT
+
+# ---------- uninstall：停用并删除 ----------
+if [[ "$REQ_ACTION" == "uninstall" ]]; then
+  note "开始卸载 Xray"
+  systemctl disable --now xray.service >/dev/null 2>&1 || true
+  systemctl stop xray.service >/dev/null 2>&1 || true
+  rm -f "$UNIT"
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  rm -f "$BIN_DST" "$CONF_DST"
+  rmdir "$CONF_DIR" 2>/dev/null || true
+  note "卸载完成（未触碰其余文件）"
+  write_result true "" "" ""
+  exit 0
+fi
+
+[[ "$REQ_ACTION" == "install" ]] || fail "未知 action：${REQ_ACTION:-（空）}"
+
+# ---------- 1. 校验请求 ----------
+[[ "$REQ_PORT" =~ ^[0-9]+$ ]] || fail "socks_port 非法：${REQ_PORT:-（空）}"
+(( REQ_PORT >= 1024 && REQ_PORT <= 65535 )) || fail "socks_port 超出范围（1024–65535）"
+[[ -n "$REQ_STAGED" && -f "$REQ_STAGED" ]] || fail "暂存配置不存在：${REQ_STAGED:-（空）}"
+case "$REQ_STAGED" in "$STATE_DIR"/*) ;; *) fail "暂存配置必须位于 ${STATE_DIR}" ;; esac
+[[ $(stat -c%s "$REQ_STAGED") -le 65536 ]] || fail "暂存配置过大（上限 64KB）"
+
+python3 - "$REQ_STAGED" "$REQ_PORT" <<'PY' || fail "暂存配置未通过校验（端口不匹配 / 协议不支持 / JSON 非法）"
+import json, sys
+cfg_path, port = sys.argv[1], int(sys.argv[2])
+cfg = json.load(open(cfg_path, encoding="utf-8"))
+inbounds = cfg.get("inbounds") or []
+assert len(inbounds) == 1 and inbounds[0].get("protocol") == "socks", "入站必须是单个 socks"
+assert inbounds[0].get("listen") == "127.0.0.1", "入站必须回环监听"
+assert int(inbounds[0].get("port")) == port, "入站端口必须等于 socks_port"
+outbounds = cfg.get("outbounds") or []
+out = outbounds[0] if outbounds else {}
+assert out.get("protocol") in ("vless", "vmess"), "出站只允许 vless/vmess"
+assert (out.get("settings") or {}).get("vnext"), "出站缺少 vnext"
+print("config-ok")
+PY
+note "暂存配置校验通过（127.0.0.1:${REQ_PORT}，出站 vless/vmess）"
+
+# ---------- 2. 架构与下载地址 ----------
+ARCH="$(uname -m)"
+case "$ARCH" in
+  x86_64|amd64) ASSET="Xray-linux-64.zip" ;;
+  aarch64|arm64) ASSET="Xray-linux-arm64-v8a.zip" ;;
+  *) fail "不支持的架构：${ARCH}（支持 x86_64 / aarch64）" ;;
+esac
+note "架构：${ARCH} → ${ASSET}"
+
+DL_BASE="https://github.com/XTLS/Xray-core/releases/latest/download/${ASSET}"
+CANDIDATES=(
+  "$DL_BASE"
+  "https://gh-proxy.com/${DL_BASE}"
+  "https://ghfast.top/${DL_BASE}"
+  "https://ghproxy.net/${DL_BASE}"
+)
+
+TMPDIR="$(mktemp -d /tmp/xray-install.XXXXXX)"
+ZIP="${TMPDIR}/${ASSET}"
+DGST="${TMPDIR}/${ASSET}.dgst"
+
+download() {  # download <dest> <url> <timeout>
+  curl -fL --retry 2 -m "$3" -sS "$2" -o "$1"
+}
+
+got=0
+for base in "${CANDIDATES[@]}"; do
+  note "尝试下载：${base}"
+  if download "$ZIP" "$base" 240 && download "$DGST" "${base}.dgst" 60; then
+    got=1
+    note "下载成功（镜像：${base}）"
+    break
+  fi
+done
+[[ "$got" == "1" ]] || fail "Xray 下载失败（官方源与 3 个镜像都不可达）。境内 VPS 常见于 GitHub 被阻断；请先配置好本机能访问任一镜像的网络后重试，或手动安装后点「重新检测」"
+
+# ---------- 3. 校验 sha256 ----------
+WANT="$(grep -oE '[0-9a-fA-F]{64}' "$DGST" | head -1 | tr 'A-F' 'a-f')"
+[[ -n "$WANT" ]] || fail "未能从校验文件中解析 sha256（拒绝安装）"
+GOT="$(sha256sum "$ZIP" | awk '{print $1}')"
+[[ "$WANT" == "$GOT" ]] || fail "sha256 校验失败（期望 ${WANT}，实际 ${GOT}）——已中止，未安装任何文件"
+note "sha256 校验通过"
+
+# ---------- 4. 解包并安装二进制 ----------
+if command -v unzip >/dev/null 2>&1; then
+  unzip -q "$ZIP" -d "$TMPDIR/x" || fail "解压失败"
+elif command -v python3 >/dev/null 2>&1; then
+  mkdir -p "$TMPDIR/x"
+  python3 -c 'import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$ZIP" "$TMPDIR/x" || fail "解压失败"
+else
+  fail "需要 unzip 或 python3 来解压，但两者都没有（可先 apt install -y unzip 再重试）"
+fi
+XBIN="$(find "$TMPDIR/x" -maxdepth 2 -type f -name xray | head -1)"
+[[ -n "$XBIN" ]] || fail "压缩包里没有找到 xray 二进制"
+install -m 0755 -o root -g root "$XBIN" "$BIN_DST"
+note "二进制已安装到 ${BIN_DST}"
+
+# ---------- 5. 配置 ----------
+mkdir -p "$CONF_DIR"
+install -m 0600 -o root -g root "$REQ_STAGED" "$CONF_DST"
+# 暂存文件含节点 UUID，安装后删除（只留 root 0600 副本）
+rm -f "$REQ_STAGED"
+note "配置已写入 ${CONF_DST}（0600）"
+
+# 语法校验（xray -test）
+if ! "$BIN_DST" -test -config "$CONF_DST" >/tmp/xray-test.log 2>&1; then
+  tail -n 5 /tmp/xray-test.log >&2 || true
+  fail "Xray 配置未通过自检（xray -test）：$(tail -n 2 /tmp/xray-test.log | tr '\n' ' ')"
+fi
+note "xray -test 通过"
+
+# ---------- 6. systemd 单元 ----------
+cat > "$UNIT" <<'UNIT'
+[Unit]
+Description=Xray (blog egress for Telegram)
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/xray run -c /usr/local/etc/xray/config.json
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+chmod 644 "$UNIT"
+systemctl daemon-reload
+systemctl enable xray.service >/dev/null 2>&1 || true
+systemctl restart xray.service
+note "xray.service 已启用并重启"
+
+# ---------- 7. 存活检查（回环 TCP） ----------
+ok=0
+for _ in 1 2 3 4 5 6 7 8; do
+  if (echo >"/dev/tcp/127.0.0.1/${REQ_PORT}") >/dev/null 2>&1; then
+    ok=1
+    break
+  fi
+  sleep 1
+done
+if [[ "$ok" != "1" ]]; then
+  systemctl status xray.service --no-pager 2>&1 | tail -n 12 >&2 || true
+  LOG_TAIL="$(systemctl status xray.service --no-pager 2>&1 | tail -n 6 | tr '\n' ' ')"
+  fail "Xray 已安装但回环 ${REQ_PORT} 无法连上——请检查节点是否失效（查看 journalctl -u xray）"
+fi
+
+VERSION="$("$BIN_DST" version 2>/dev/null | head -n 1 | grep -oE '[0-9]+\.[0-9]+\.[0-9A-Za-z.-]+' | head -1 || true)"
+note "存活检查通过（127.0.0.1:${REQ_PORT}，版本 ${VERSION:-未知}）"
+write_result true "" "$REQ_PORT" "${VERSION:-unknown}"
+exit 0

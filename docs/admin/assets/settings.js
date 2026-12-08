@@ -591,6 +591,192 @@ $('socialSaveBtn')?.addEventListener('click', async () => {
 });
 
 /* ================================================================
+   设置：Telegram 代理（直连 / SOCKS5 / HTTP / Xray）+ 法律免责声明
+   ================================================================ */
+const TG_PROXY_DISMISS_KEY = 'tg-proxy-nag-dismissed-until';
+const TG_PROXY_DISMISS_MS = 7 * 24 * 3600 * 1000;
+const tgProxyEls = () => ({
+  pill: $('tgProxyPill'), net: $('tgNetBadge'), direct: $('tgDirectBadge'), proxy: $('tgProxyBadge'),
+  banner: $('tgProxyBanner'), why: $('tgProxyBannerWhy'), err: $('tgProxyError'),
+  urlRow: $('tgProxyUrlRow'), saveRow: $('tgProxySaveRow'), xrayRow: $('tgXrayRow'),
+  url: $('tgProxyUrlInput'),
+  xrayPill: $('xrayStatePill'), xrayUpstream: $('xrayUpstreamInput'), xrayDisclaimer: $('xrayDisclaimerCheck'),
+  xrayInstall: $('xrayInstallBtn'), xrayUninstall: $('xrayUninstallBtn'), xrayNote: $('xrayResultNote'),
+});
+const proxyModeNow = () => document.querySelector('input[name="tgProxyMode"]:checked')?.value || 'none';
+
+function showTgProxyError(msg) {
+  const { err } = tgProxyEls();
+  if (!err) return;
+  if (msg) { err.hidden = false; err.textContent = msg; } else { err.hidden = true; err.textContent = ''; }
+}
+
+function maskProxyUrl(u) {
+  try {
+    const url = new URL(u);
+    const auth = url.username ? '***:***@' : '';
+    return `${url.protocol}//${auth}${url.hostname}${url.port ? `:${url.port}` : ''}`;
+  } catch { return u; }
+}
+
+function syncProxyRows() {
+  const mode = proxyModeNow();
+  const e = tgProxyEls();
+  e.urlRow.hidden = !(mode === 'socks5' || mode === 'http');
+  e.saveRow.hidden = !(mode === 'socks5' || mode === 'http');
+  e.xrayRow.hidden = mode !== 'xray';
+}
+
+function renderProxyStatus(status, probe) {
+  const e = tgProxyEls();
+  const p = status?.proxy || { mode: 'none' };
+  // 1) 服务器环境徽章
+  const net = status?.network || 'unknown';
+  e.net.textContent = net === 'cn' ? '中国大陆' : net === 'intl' ? '境外' : '未知';
+  e.net.className = `tg-badge ${net === 'cn' ? 'bad' : net === 'intl' ? 'ok' : 'warn'}`;
+  // 2) 直连徽章（优先现场探测，其次部署时探测）
+  let directText, directCls;
+  if (probe && typeof probe.direct_ok === 'boolean') {
+    directText = probe.direct_ok ? '可达' : '不通';
+    directCls = probe.direct_ok ? 'ok' : 'bad';
+  } else if (status?.direct_env === 'ok') { directText = '可达（部署时）'; directCls = 'ok'; }
+  else if (status?.direct_env === 'fail') { directText = '不通（部署时）'; directCls = 'bad'; }
+  else { directText = '未知（点“重新检测”）'; directCls = 'warn'; }
+  e.direct.textContent = directText;
+  e.direct.className = `tg-badge ${directCls}`;
+  // 3) 代理徽章
+  const modeLabel = { none: '直连', socks5: 'SOCKS5', http: 'HTTP(S)', xray: 'Xray' }[p.mode] || p.mode;
+  e.proxy.textContent = p.mode === 'none' ? '直连' : `${modeLabel} · ${maskProxyUrl(p.url || '')}`;
+  e.proxy.className = `tg-badge ${p.mode === 'none' ? '' : 'ok'}`;
+  e.pill.textContent = p.mode === 'none' ? '直连' : `代理：${modeLabel}`;
+  // 4) 提醒横幅（仅检测到境内/直连不通 + 未配置代理 + 未点过“不再提醒”）
+  const dismissed = Number(localStorage.getItem(TG_PROXY_DISMISS_KEY) || 0) > Date.now();
+  const whyCn = net === 'cn';
+  const whyFail = probe ? probe.direct_ok === false : status?.direct_env === 'fail';
+  e.banner.hidden = !((whyCn || whyFail) && p.mode === 'none' && !dismissed);
+  e.why.textContent = whyCn ? '服务器位于中国大陆' : 'TG 直连不通';
+  // 5) Xray 状态
+  const installed = Boolean(status?.xray?.installed);
+  const useXray = p.mode === 'xray';
+  e.xrayPill.textContent = installed ? (useXray ? '已安装 · 使用中' : '已安装') : '未安装';
+  e.xrayUninstall.hidden = !installed;
+  e.xrayInstall.hidden = installed;
+  // 6) 同步单选与输入行
+  for (const r of document.querySelectorAll('input[name="tgProxyMode"]')) r.checked = r.value === p.mode;
+  if ((p.mode === 'socks5' || p.mode === 'http') && p.url) e.url.value = p.url;
+  syncProxyRows();
+}
+
+async function refreshTgProxy() {
+  const e = tgProxyEls();
+  if (DEMO) {
+    e.net.textContent = '预览模式'; e.net.className = 'tg-badge warn';
+    e.direct.textContent = '预览模式'; e.direct.className = 'tg-badge warn';
+    e.proxy.textContent = '预览模式'; e.proxy.className = 'tg-badge warn';
+    return;
+  }
+  try {
+    const status = await api('/api/admin/tg-proxy');
+    let probe = null;
+    try { probe = await api('/api/admin/tg-proxy/probe', { method: 'POST', body: {} }); } catch { /* 探测失败不致命 */ }
+    renderProxyStatus(status, probe);
+    showTgProxyError(null);
+  } catch (err) {
+    showTgProxyError(`代理状态获取失败：${err.message}`);
+  }
+}
+
+for (const r of document.querySelectorAll('input[name="tgProxyMode"]')) {
+  r.addEventListener('change', () => { syncProxyRows(); showTgProxyError(null); });
+}
+
+$('tgProxyProbeBtn')?.addEventListener('click', async () => {
+  if (DEMO) return;
+  const btn = $('tgProxyProbeBtn');
+  btn.disabled = true;
+  try {
+    const status = await api('/api/admin/tg-proxy');
+    const probe = await api('/api/admin/tg-proxy/probe', { method: 'POST', body: {} });
+    renderProxyStatus(status, probe);
+    showSnackbar('检测完成');
+  } catch (err) {
+    showTgProxyError(`检测失败：${err.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('tgProxySaveBtn')?.addEventListener('click', async () => {
+  if (DEMO) { showSnackbar('预览模式不支持保存代理'); return; }
+  const e = tgProxyEls();
+  const mode = proxyModeNow();
+  const url = e.url.value.trim();
+  try {
+    const res = await api('/api/admin/tg-proxy', { method: 'PUT', body: { mode, url } });
+    showTgProxyError(null);
+    const viaTxt = res.proxy_ok === true ? '经代理探测 TG：可达 ✅' : res.proxy_ok === false ? '⚠️ 已保存，但经代理探测 TG 不通' : '已保存';
+    showSnackbar(`代理已保存。${viaTxt}`);
+    const status = await api('/api/admin/tg-proxy');
+    renderProxyStatus(status, null);
+  } catch (err) {
+    showTgProxyError(`保存失败：${err.message}`);
+  }
+});
+
+$('tgProxyBannerGo')?.addEventListener('click', () => {
+  $('tgProxyBanner').hidden = true;
+  $('tgProxyCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  ($('tgProxyUrlInput') || document.querySelector('input[name="tgProxyMode"]'))?.focus({ preventScroll: true });
+});
+$('tgProxyBannerDismiss')?.addEventListener('click', () => {
+  try { localStorage.setItem(TG_PROXY_DISMISS_KEY, String(Date.now() + TG_PROXY_DISMISS_MS)); } catch { /* ignore */ }
+  $('tgProxyBanner').hidden = true;
+  showSnackbar('已不再提醒（7 天内有效）');
+});
+
+$('xrayInstallBtn')?.addEventListener('click', async () => {
+  if (DEMO) { showSnackbar('预览模式不支持安装 Xray'); return; }
+  const e = tgProxyEls();
+  const uri = e.xrayUpstream.value.trim();
+  if (!uri) { e.xrayNote.textContent = '请粘贴境外节点分享链接（vless:// 或 vmess://）'; return; }
+  if (!e.xrayDisclaimer.checked) { e.xrayNote.textContent = '请先勾选法律免责声明'; return; }
+  e.xrayInstall.disabled = true;
+  e.xrayNote.textContent = '正在安装 Xray（下载 → 校验 → 启动，首次约 1–3 分钟，请勿关闭页面）……';
+  try {
+    const res = await api('/api/admin/xray/install', {
+      method: 'POST',
+      body: { upstreamUri: uri, disclaimerAccepted: true },
+    });
+    const viaTxt = res.proxy_ok === true ? '经本地代理探测 TG：可达 ✅' : '⚠️ 探测不通：节点可能失效或流量被识别';
+    e.xrayNote.textContent = `已安装并启用${res.label ? `（${res.label}）` : ''}。${viaTxt}`;
+    showSnackbar('Xray 已安装并启用');
+    await refreshTgProxy();
+  } catch (err) {
+    e.xrayNote.textContent = `安装失败：${err.message}`;
+  } finally {
+    e.xrayInstall.disabled = false;
+  }
+});
+
+$('xrayUninstallBtn')?.addEventListener('click', async () => {
+  if (DEMO) { showSnackbar('预览模式不支持卸载 Xray'); return; }
+  const ok = await confirmDialog({
+    title: '卸载 Xray？',
+    message: '将停用并删除 /usr/local/bin/xray、/usr/local/etc/xray/config.json 与 xray.service 单元；如果当前代理是 Xray，会一并切回直连。不影响其它配置。',
+    confirmText: '卸载',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api('/api/admin/xray/uninstall', { method: 'POST', body: {} });
+    showSnackbar('Xray 已卸载（TG 代理已切回直连）');
+    await refreshTgProxy();
+  } catch (err) {
+    showSnackbar(`卸载失败：${err.message}`);
+  }
+});
+
+/* ================================================================
    设置加载（loadSiteAndAccent）与首次向导判定
    ================================================================ */
 export async function loadSiteAndAccent() {
@@ -636,6 +822,7 @@ export async function loadSiteAndAccent() {
 /** 设置工作台：加载设置 + 域名 + 安全密钥；未完成初始化时打开首次设置向导 */
 export async function initSettingsWorkbench() {
   initPasskeySettings();
+  refreshTgProxy();
   const s = await loadSiteAndAccent();
   await loadDomain();
   if (s && s.setup_completed === false) openWizard();
