@@ -407,6 +407,76 @@ $('domainApplyBtn')?.addEventListener('click', async () => {
 });
 
 /* ================================================================
+   设置：社交链接（GitHub / Telegram / 邮箱 / QQ）
+   ================================================================ */
+const SOCIAL_KEYS = ['github', 'telegram', 'email', 'qq'];
+
+function socialEls(key) {
+  const cap = key.charAt(0).toUpperCase() + key.slice(1);
+  return { on: $(`social${cap}On`), url: $(`social${cap}Url`) };
+}
+
+/** 与后端一致的前端预校验：白名单协议；裸邮箱放行 */
+function socialHrefOk(key, v) {
+  if (key === 'email' && !v.includes('://')) return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
+  return /^(https?|mailto|tencent|tg):\/\//i.test(v) || /^mailto:/i.test(v);
+}
+
+function fillSocials(socials) {
+  const src = socials && typeof socials === 'object' ? socials : {};
+  for (const key of SOCIAL_KEYS) {
+    const { on, url } = socialEls(key);
+    const item = src[key] || {};
+    if (on) on.checked = Boolean(item.on);
+    if (url) url.value = item.url || '';
+  }
+}
+
+$('socialSaveBtn')?.addEventListener('click', async () => {
+  const errEl = $('socialError');
+  const hideError = () => { if (errEl) { errEl.hidden = true; errEl.textContent = ''; } };
+  const showError = (msg) => { if (errEl) { errEl.hidden = false; errEl.textContent = msg; } };
+
+  const urls = {}, ons = {};
+  for (const key of SOCIAL_KEYS) {
+    const { on, url } = socialEls(key);
+    urls[key] = (url?.value || '').trim();
+    ons[key] = Boolean(on?.checked);
+  }
+  for (const key of SOCIAL_KEYS) {
+    const v = urls[key];
+    if (!v) continue; // 空地址 = 清除
+    if ([...v].length > 300) { showError('社交链接最多 300 个字符'); return; }
+    if (!socialHrefOk(key, v)) {
+      const hint = key === 'email'
+        ? '邮箱：直接填 hello@example.com，或以 mailto: 开头'
+        : '只支持 http(s)://、mailto:、tencent://、tg:// 协议';
+      showError(`第 ${SOCIAL_KEYS.indexOf(key) + 1} 项（${{ github: 'GitHub', telegram: 'Telegram', email: '邮箱', qq: 'QQ' }[key]}）地址无效：${hint}`);
+      return;
+    }
+  }
+
+  const body = {};
+  for (const key of SOCIAL_KEYS) {
+    body[`social_${key}_url`] = urls[key];
+    body[`social_${key}_on`] = ons[key];
+  }
+  try {
+    if (DEMO) {
+      saveDemoSettings({
+        socials: Object.fromEntries(SOCIAL_KEYS.map((k) => [k, { url: urls[k], on: ons[k] }])),
+      });
+    } else {
+      await api('/api/admin/settings', { method: 'PUT', body });
+    }
+    hideError();
+    showSnackbar('社交链接已保存');
+  } catch (err) {
+    showError(`保存失败：${err.message}`);
+  }
+});
+
+/* ================================================================
    设置加载（loadSiteAndAccent）与首次向导判定
    ================================================================ */
 export async function loadSiteAndAccent() {
@@ -431,6 +501,7 @@ export async function loadSiteAndAccent() {
     syncStorageModeNote(mode);
     setAccentDraft(s.accent || '#0B57D0', { applyLive: false });
     applyAccentEverywhere(s.accent || '#0B57D0');
+    fillSocials(s.socials);
     initSite(undefined, s.site_name);
     document.title = `${s.site_name || '我的博客'} · 管理后台`;
     // 向导输入与摘要初始化

@@ -47,6 +47,12 @@ const demoSettingsDefaults = {
   tg_bot_token: '',
   tg_chat_id: '',
   setup_completed: false,
+  socials: {
+    github: { url: 'https://github.com/your-username', on: true },
+    telegram: { url: 'https://t.me/your-channel', on: true },
+    email: { url: 'hello@example.com', on: true },
+    qq: { url: '', on: false },
+  },
 };
 export function loadDemoSettings() {
   try {

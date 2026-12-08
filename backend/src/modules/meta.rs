@@ -13,16 +13,17 @@ use axum::{
 
 /// GET /api/health
 pub async fn health(State(state): State<AppState>) -> impl IntoResponse {
-    let (site_name, accent) = settings::load(&state.pool, &state.cfg)
-        .await
-        .map(|s| (s.site_name, s.accent))
-        .unwrap_or_else(|_| (state.cfg.site_name.clone(), crate::settings::DEFAULT_ACCENT.to_string()));
+    let loaded = settings::load(&state.pool, &state.cfg).await;
+    let (site_name, accent, socials) = loaded
+        .map(|s| (s.site_name, s.accent, s.socials))
+        .unwrap_or_else(|_| (state.cfg.site_name.clone(), crate::settings::DEFAULT_ACCENT.to_string(), Default::default()));
     Json(serde_json::json!({
         "status": "ok",
         "service": "blog-backend",
         "version": env!("CARGO_PKG_VERSION"),
         "site_name": site_name,
         "accent": accent,
+        "socials": socials,
     }))
 }
 

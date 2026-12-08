@@ -11,6 +11,40 @@ use sqlx::SqlitePool;
 
 pub const DEFAULT_ACCENT: &str = "#0b57d0";
 
+/// 页脚 / 关于页的社交链接（仅这四枚：GitHub / Telegram / 邮箱 / QQ）。
+/// 每项：一个 URL（邮箱可写裸地址，前端自动补 mailto:）+ 一个开关；关闭或留空就不显示。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SocialLink {
+    pub url: String,
+    pub on: bool,
+}
+
+impl Default for SocialLink {
+    fn default() -> Self {
+        Self { url: String::new(), on: false }
+    }
+}
+
+impl SocialLink {
+    /// 校验并归一化：去空白、限长；含 scheme 的必须是 http(s)/mailto/tencent；邮箱裸地址原样放过。
+    fn validated(input: &str) -> Result<String, AppError> {
+        let v = input.trim().to_string();
+        if v.chars().count() > 300 {
+            return Err(AppError::BadRequest("社交链接过长（最多 300 字符）".into()));
+        }
+        if let Some(pos) = v.find("://") {
+            let scheme = &v[..pos];
+            let ok = matches!(scheme, "http" | "https" | "mailto" | "tencent" | "tg");
+            if !ok {
+                return Err(AppError::BadRequest(
+                    "社交链接只支持 http(s)://、mailto:、tencent://、tg://（或直接填邮箱地址）".into(),
+                ));
+            }
+        }
+        Ok(v)
+    }
+}
+
 /// 对外输出的站点设置（token 只回传是否已配置，不回传本体）。
 #[derive(Debug, Clone, Serialize)]
 pub struct SiteSettingsView {
@@ -21,6 +55,27 @@ pub struct SiteSettingsView {
     pub tg_bot_token_set: bool,
     pub tg_bot_token_hint: String,
     pub setup_completed: bool,
+    pub socials: SocialLinks,
+}
+
+/// 四枚社交链接。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SocialLinks {
+    pub github: SocialLink,
+    pub telegram: SocialLink,
+    pub email: SocialLink,
+    pub qq: SocialLink,
+}
+
+impl Default for SocialLinks {
+    fn default() -> Self {
+        Self {
+            github: SocialLink::default(),
+            telegram: SocialLink::default(),
+            email: SocialLink::default(),
+            qq: SocialLink::default(),
+        }
+    }
 }
 
 /// 内部使用的完整视图（含 token，仅服务端）。
@@ -32,6 +87,7 @@ pub struct SiteSettings {
     pub tg_bot_token: String,
     pub tg_chat_id: String,
     pub setup_completed: bool,
+    pub socials: SocialLinks,
 }
 
 #[derive(Debug, Deserialize)]
@@ -43,6 +99,14 @@ pub struct UpdateSiteInput {
     pub tg_bot_token: Option<String>,
     pub tg_chat_id: Option<String>,
     pub setup_completed: Option<bool>,
+    pub social_github_url: Option<String>,
+    pub social_github_on: Option<bool>,
+    pub social_telegram_url: Option<String>,
+    pub social_telegram_on: Option<bool>,
+    pub social_email_url: Option<String>,
+    pub social_email_on: Option<bool>,
+    pub social_qq_url: Option<String>,
+    pub social_qq_on: Option<bool>,
 }
 
 async fn set_meta(pool: &SqlitePool, key: &str, value: &str) -> Result<(), AppError> {
@@ -68,6 +132,20 @@ pub async fn ensure_site_defaults(pool: &SqlitePool, cfg: &Config) -> Result<(),
     Ok(())
 }
 
+async fn load_socials(pool: &SqlitePool) -> Result<SocialLinks, AppError> {
+    async fn item(pool: &SqlitePool, key: &str) -> Result<SocialLink, AppError> {
+        let url = get_meta(pool, &format!("site_social_{key}_url")).await?.unwrap_or_default();
+        let on = get_meta(pool, &format!("site_social_{key}_on")).await?.as_deref() == Some("1");
+        Ok(SocialLink { url, on })
+    }
+    Ok(SocialLinks {
+        github: item(pool, "github").await?,
+        telegram: item(pool, "telegram").await?,
+        email: item(pool, "email").await?,
+        qq: item(pool, "qq").await?,
+    })
+}
+
 pub async fn load(pool: &SqlitePool, cfg: &Config) -> Result<SiteSettings, AppError> {
     Ok(SiteSettings {
         site_name: get_meta(pool, "site_name").await?.unwrap_or_else(|| cfg.site_name.clone()),
@@ -76,6 +154,7 @@ pub async fn load(pool: &SqlitePool, cfg: &Config) -> Result<SiteSettings, AppEr
         tg_bot_token: get_meta(pool, "tg_bot_token").await?.unwrap_or_default(),
         tg_chat_id: get_meta(pool, "tg_chat_id").await?.unwrap_or_default(),
         setup_completed: get_meta(pool, "setup_completed").await?.as_deref() == Some("1"),
+        socials: load_socials(pool).await?,
     })
 }
 
@@ -96,6 +175,7 @@ pub fn view(s: &SiteSettings) -> SiteSettingsView {
         tg_bot_token_set: !token.is_empty(),
         tg_bot_token_hint: hint,
         setup_completed: s.setup_completed,
+        socials: s.socials.clone(),
     }
 }
 
@@ -133,6 +213,22 @@ pub async fn apply(pool: &SqlitePool, cfg: &Config, input: UpdateSiteInput) -> R
         cur.setup_completed = done;
     }
 
+    // 页脚社交链接（GitHub / Telegram / 邮箱 / QQ）：可开关、可清空
+    macro_rules! social_field {
+        ($key:ident, $url_field:ident, $on_field:ident) => {
+            if let Some(url) = input.$url_field {
+                cur.socials.$key.url = SocialLink::validated(&url)?;
+            }
+            if let Some(on) = input.$on_field {
+                cur.socials.$key.on = on;
+            }
+        };
+    }
+    social_field!(github, social_github_url, social_github_on);
+    social_field!(telegram, social_telegram_url, social_telegram_on);
+    social_field!(email, social_email_url, social_email_on);
+    social_field!(qq, social_qq_url, social_qq_on);
+
     // telegram 模式必须具备 token + chat_id，否则前台上传必然失败
     if cur.storage_mode == "telegram" && (cur.tg_bot_token.is_empty() || cur.tg_chat_id.is_empty()) {
         return Err(AppError::BadRequest("Telegram 存储需要 Bot Token 和 Chat ID".into()));
@@ -144,5 +240,14 @@ pub async fn apply(pool: &SqlitePool, cfg: &Config, input: UpdateSiteInput) -> R
     set_meta(pool, "tg_bot_token", &cur.tg_bot_token).await?;
     set_meta(pool, "tg_chat_id", &cur.tg_chat_id).await?;
     set_meta(pool, "setup_completed", if cur.setup_completed { "1" } else { "0" }).await?;
+    for (key, link) in [
+        ("github", &cur.socials.github),
+        ("telegram", &cur.socials.telegram),
+        ("email", &cur.socials.email),
+        ("qq", &cur.socials.qq),
+    ] {
+        set_meta(pool, &format!("site_social_{key}_url"), &link.url).await?;
+        set_meta(pool, &format!("site_social_{key}_on"), if link.on { "1" } else { "0" }).await?;
+    }
     Ok(cur)
 }

@@ -652,6 +652,36 @@
             <p class="muted small passkey-support-note" id="passkeySupportNote" hidden>当前浏览器不支持 WebAuthn（安全密钥），请更换为 Chrome / Edge / Safari / Firefox 的较新版本后再试。</p>
           </div>
 
+          <!-- ── 社交链接（关于页 / 侧边栏图标） ── -->
+          <div class="card panel settings-card" id="socialCard">
+            <div class="panel-head"><h2>社交链接</h2></div>
+            <p class="muted small">开启后，博客<strong>关于页</strong>与侧栏底部会显示对应图标（单击跳转）；关闭或留空就不显示。只支持这四枚：GitHub / Telegram / 邮箱 / QQ。</p>
+            <div class="social-settings">
+              <div class="social-row">
+                <label class="switch"><input type="checkbox" id="socialGithubOn" /><span class="switch-track" aria-hidden="true"></span></label>
+                <span class="social-row-label">GitHub</span>
+                <input class="field-input social-row-input" id="socialGithubUrl" type="text" inputmode="url" placeholder="https://github.com/你的用户名" autocomplete="off" maxlength="300" />
+              </div>
+              <div class="social-row">
+                <label class="switch"><input type="checkbox" id="socialTelegramOn" /><span class="switch-track" aria-hidden="true"></span></label>
+                <span class="social-row-label">Telegram</span>
+                <input class="field-input social-row-input" id="socialTelegramUrl" type="text" inputmode="url" placeholder="https://t.me/你的频道 或 https://t.me/s/…（频道公开预览）" autocomplete="off" maxlength="300" />
+              </div>
+              <div class="social-row">
+                <label class="switch"><input type="checkbox" id="socialEmailOn" /><span class="switch-track" aria-hidden="true"></span></label>
+                <span class="social-row-label">邮箱</span>
+                <input class="field-input social-row-input" id="socialEmailUrl" type="text" inputmode="email" placeholder="hello@example.com（裸地址即可，自动转 mailto:）" autocomplete="off" maxlength="300" />
+              </div>
+              <div class="social-row">
+                <label class="switch"><input type="checkbox" id="socialQqOn" /><span class="switch-track" aria-hidden="true"></span></label>
+                <span class="social-row-label">QQ</span>
+                <input class="field-input social-row-input" id="socialQqUrl" type="text" inputmode="url" placeholder="tencent://message/?uin=QQ号 或 https://qm.qq.com/…（QQ 群）" autocomplete="off" maxlength="300" />
+              </div>
+            </div>
+            <p class="login-error" id="socialError" role="alert" hidden></p>
+            <div class="settings-actions"><button class="btn btn-filled" type="button" id="socialSaveBtn">保存社交链接</button></div>
+          </div>
+
           <!-- ── 关于 ── -->
           <div class="card panel settings-card">
             <div class="panel-head"><h2>关于</h2></div>
