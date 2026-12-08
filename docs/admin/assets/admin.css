@@ -450,3 +450,5 @@ body[data-auth="out"] .admin-shell { display: none; }
 @media (max-width: 640px) {
   .effects-docs ul { padding-left: 14px; }
 }
+
+.stat-icon-5 { background: color-mix(in srgb, #d81b60 14%, transparent); color: #d81b60; }

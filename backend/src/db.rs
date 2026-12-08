@@ -311,6 +311,13 @@ pub async fn categories_of_many(
     Ok(map)
 }
 
+/// 点赞 IP 哈希 30 天后清空（保留 like_count 不受影响；fp 行继续保障幂等）。
+pub async fn purge_old_ip_hashes(pool: &SqlitePool) {
+    let _ = sqlx::query("UPDATE post_likes SET ip_hash = '' WHERE ip_hash != '' AND created_at < datetime('now', '-30 days')")
+        .execute(pool)
+        .await;
+}
+
 /// 取一篇文章的分类 (name, slug)（可能为空）。
 pub async fn category_of(pool: &SqlitePool, post_id: i64) -> DbResult<Option<(String, String)>> {
     Ok(sqlx::query_as::<_, (String, String)>(

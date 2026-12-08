@@ -134,12 +134,14 @@ const demoStore = {
   stats() {
     const published = demoPosts.filter((p) => p.published).length;
     const views = demoPosts.reduce((sum, p) => sum + (p.view_count || 0), 0);
+    const likes = demoPosts.reduce((sum, p) => sum + (p.like_count || 0), 0);
     const tags = new Set(demoPosts.flatMap((p) => p.tags)).size;
     return {
       total_posts: demoPosts.length,
       published,
       drafts: demoPosts.length - published,
       total_views: views,
+      total_likes: likes,
       tag_count: tags,
       recent: demoStore.listAll().slice(0, 5).map(demoStore.summaryOf),
     };
@@ -264,6 +266,8 @@ async function refreshDashboard() {
     $('statPublished').textContent = stats.published;
     $('statDrafts').textContent = stats.drafts;
     $('statViews').textContent = Number(stats.total_views).toLocaleString();
+    const statLikes = $('statLikes');
+    if (statLikes) statLikes.textContent = Number(stats.total_likes ?? 0).toLocaleString();
     $('dashboardGreeting').textContent = `共 ${stats.total_posts} 篇文章 · ${stats.tag_count} 个标签`;
     $('recentTable').querySelector('tbody').innerHTML = stats.recent.length
       ? stats.recent.map((p) => `

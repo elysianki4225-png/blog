@@ -66,6 +66,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     db::seed_demo_content(&pool, &master_key).await?;
+    // 点赞 IP 哈希保留期：30 天后清空（计数与 fp 幂等不受影响）
+    db::purge_old_ip_hashes(&pool).await;
 
     let cfg = Arc::new(cfg);
     let state = AppState {
