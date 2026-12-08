@@ -9,6 +9,8 @@ jobs:
   rust:
     name: cargo check + clippy
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: backend
@@ -34,12 +36,21 @@ jobs:
             done
             exit $code
           fi
-      # 临时：本地无 Rust 工具链，借助 CI 解析出包含新依赖的 Cargo.lock 供提交
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cargo-lock
-          path: backend/Cargo.lock
-          retention-days: 3
+      # 临时：本地无 Rust 工具链，解析后的 Cargo.lock 由 CI 直接回写分支（一次性）
+      - name: 回写解析后的 Cargo.lock
+        if: github.ref == 'refs/heads/arena/0cae4414-blog'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend/Cargo.lock
+          if git diff --cached --quiet; then
+            echo 'Cargo.lock 无变化'
+            exit 0
+          fi
+          git commit -m 'chore(ci): 回写 Cargo.lock（新增 webauthn-rs 依赖解析结果）'
+          git push origin HEAD:arena/0cae4414-blog
 
   qa:
     name: 前端 jsdom 验收（40 项）
