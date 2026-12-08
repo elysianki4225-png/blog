@@ -62,7 +62,9 @@ qa/                      # jsdom 前端验收（CI 跑 34 项）
 curl -fsSL https://raw.githubusercontent.com/elysianki4225-png/blog/main/deploy/install.sh | sudo bash
 ```
 
-脚本会依次：装依赖（nginx / certbot / gcc / sqlite3）→ 装 Rust（如无）→ 拉取源码 → `cargo build --release` → 创建 `blog` 系统用户 → 写入 systemd 服务 → 配置 Nginx 反代 → 按模式配置 HTTPS → 健康检查 → 输出地址与随机管理员密码（保存在 `/root/blog-credentials.txt`）。
+脚本会依次：装依赖（nginx / certbot / gcc / sqlite3）→ 装 Rust（如无）→ 拉取源码 → `cargo build --release` → 创建 `blog` 系统用户 → 写入 systemd 服务 → 配置 Nginx 反代 → 按模式配置 HTTPS → 健康检查 → 输出地址与随机管理员密码（保存在 `/root/blog-credentials.txt`）。全程带进度条（`█░` 8 步 + 百分比），编译/apt 等长步骤会原地刷新已用时，不会看起来像卡死。
+
+**已安装过时**（存在 `/opt/blog`、`blog-backend`、`blog` 服务或数据目录）会先询问：`1) 更新`（推荐，保留数据与配置）还是 `2) 卸载后全新安装`（再确认是否删除数据目录）；非交互（`-y`）默认更新，绝不会自动删除数据。全新 VPS 则直接进入安装流程。交互等待默认 180 秒，超时按安全默认值继续。
 
 ### 对外访问模式
 
@@ -83,6 +85,8 @@ sudo bash install.sh --nip yes                          # 无域名，用随机 
 sudo bash install.sh --admin-password '你的密码'         # 首次部署指定密码（≥8 位）
 sudo bash install.sh --reset-password '新密码'           # 重置管理员密码
 sudo bash install.sh --uninstall [--purge]              # 卸载（--purge 连数据一起删）
+sudo bash install.sh --update                           # 已安装时直接更新（保留数据与配置）
+sudo bash install.sh --reinstall [--purge]              # 先卸载再全新安装（数据默认保留）
 sudo bash install.sh -y                                 # 全默认（nip.io 模式）
 ```
 
