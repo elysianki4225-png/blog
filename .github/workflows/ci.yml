@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, arena/0cae4414-blog] # 临时：仅为回写 Cargo.lock 触发一次
   pull_request:
 
 jobs:
@@ -36,9 +36,9 @@ jobs:
             done
             exit $code
           fi
-      # 临时：本地无 Rust 工具链，解析后的 Cargo.lock 由 CI 直接回写 PR 分支（一次性）
+      # 临时：本地无 Rust 工具链，解析后的 Cargo.lock 由 CI 直接回写分支（一次性）
       - name: 回写解析后的 Cargo.lock
-        if: github.head_ref == 'arena/0cae4414-blog'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/arena/0cae4414-blog'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
