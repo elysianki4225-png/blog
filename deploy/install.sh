@@ -541,18 +541,18 @@ if [[ -n "$DOMAIN" ]]; then
   PUBLIC_BASE_URL="$BLOG_BASE_URL"
   COOKIE_SECURE=true
   if [[ $CF_PROXIED -eq 1 ]]; then
-    TLS_MODE="cf"        # 源站自签 443 + 80，CF 负责边缘 TLS
+    TLS_MODE="cf"        # 源站自签 443 + 80，CF 模式下边缘 TLS 由 CF 提供，地址立即可用
   else
-    TLS_MODE="acme"      # certbot HTTP-01 签发受信证书
+    TLS_MODE="acme"      # certbot HTTP-01 签发受信证书（签发成功后再给出最终 HTTPS 地址）
   fi
-  ok "博客地址: ${BLOG_BASE_URL} / 管理面板: ${ADMIN_BASE_URL}（HTTPS）"
+  # 地址在 Nginx/certbot 配置完成后统一打印（见第 8 步）
 else
   BLOG_BASE_URL="http://${PUBLIC_IPV4:-127.0.0.1}"
   ADMIN_BASE_URL="http://${PUBLIC_IPV4:-127.0.0.1}/admin"
   PUBLIC_BASE_URL="$BLOG_BASE_URL"
   COOKIE_SECURE=false
   TLS_MODE="http"        # 纯 IP，裸 HTTP
-  warn "将以纯 HTTP 提供服务（http://${PUBLIC_IPV4}）。Cookie 不加 Secure，介意请绑一个域名。"
+  ok "博客地址: ${BLOG_BASE_URL} / 管理面板: ${ADMIN_BASE_URL}（纯 HTTP，立即可用）"
 fi
 
 # =============================================================================
@@ -562,9 +562,10 @@ if [[ -n "$OPT_NAME" ]]; then
   SITE_NAME="$OPT_NAME"
 elif [[ -n "$STATE_NAME" ]]; then
   SITE_NAME="$STATE_NAME"
-  ok "沿用上次部署的站点名: ${SITE_NAME}（需要更换请显式传 --name）"
+  ok "沿用上次部署的站点名: ${SITE_NAME}（需要更换请显式传 --name 或在管理面板→设置中修改）"
 else
-  SITE_NAME="$(ask_text '博客的名字是' '我的博客')"
+  SITE_NAME="我的博客"
+  log "站点名: ${SITE_NAME}（可在管理员面板 → 设置 中修改，安装时不再询问）"
 fi
 SITE_NAME="${SITE_NAME//$'\n'/}"; SITE_NAME="${SITE_NAME//$'\r'/}"   # EnvironmentFile 不允许换行
 [[ -n "$SITE_NAME" ]] || SITE_NAME="我的博客"
@@ -576,16 +577,20 @@ progress 2 "安装系统依赖（apt）"
 export DEBIAN_FRONTEND=noninteractive
 mkdir -p "$LOG_DIR"
 : > "$APT_LOG"
-apt-get update -qq >>"$APT_LOG" 2>&1 &
-_aptpid=$!
-while kill -0 "$_aptpid" 2>/dev/null; do printf '\r  %s⏳ apt-get update 进行中……%s' "$C_DIM" "$C_RESET"; sleep 1; done
-wait "$_aptpid" || { tail -n 20 "$APT_LOG" >&2; die "apt-get update 失败，详见 ${APT_LOG}"; }
-printf '\r%*s\r' 50 ''
-heartbeat_run "apt-get install" "$APT_LOG" apt-get install -y -qq \
-  ca-certificates curl git openssl sqlite3 sudo \
-  build-essential pkg-config libssl-dev lld \
-  nginx certbot python3-certbot-nginx \
-  || { tail -n 20 "$APT_LOG" >&2; die "apt 安装失败，详见 ${APT_LOG}"; }
+
+# 清理可能残留的 apt/dpkg 锁（系统自动更新或之前中断的 apt 会留下锁文件）
+rm -f /var/lib/apt/lists/lock /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock 2>/dev/null || true
+dpkg --configure -a >/dev/null 2>&1 || true
+
+# 合并 update + install 为一个进度步骤，避免两个进度条重叠
+{
+  apt-get update -qq >>"$APT_LOG" 2>&1 && \
+  apt-get install -y -qq \
+    ca-certificates curl git openssl sqlite3 sudo \
+    build-essential pkg-config libssl-dev lld \
+    nginx certbot python3-certbot-nginx \
+    >>"$APT_LOG" 2>&1
+} || { tail -n 30 "$APT_LOG" >&2; die "apt 安装失败（update 或 install 失败），详见 ${APT_LOG}"; }
 cap_file "$APT_LOG" 4194304
 ok "系统依赖就绪"
 
@@ -997,6 +1002,24 @@ if [[ "$TLS_MODE" != "acme" && "$SKIP_NGINX_WRITE" != "1" ]]; then
   ln -sf "$NGINX_SITE" "$NGINX_LINK"
   nginx -t && systemctl reload nginx || systemctl restart nginx
 fi
+
+# 部署完成后统一给出最终可用地址（certbot 签发成功或回退 HTTP 后，地址才真正可用）
+if [[ -n "$DOMAIN" ]]; then
+  if [[ "$TLS_MODE" == "cf" ]]; then
+    echo
+    ok "最终地址：博客 ${BLOG_BASE_URL} / 管理面板 ${ADMIN_BASE_URL}（HTTPS，Cloudflare 橙色云）"
+  elif [[ "$TLS_MODE" == "acme" ]]; then
+    echo
+    ok "最终地址：博客 ${BLOG_BASE_URL} / 管理面板 ${ADMIN_BASE_URL}（HTTPS，Let's Encrypt 证书已签发）"
+  else
+    # acme-failed 或 http
+    echo
+    ok "最终地址：博客 ${BLOG_BASE_URL} / 管理面板 ${ADMIN_BASE_URL}（HTTP）"
+  fi
+else
+  ok "最终地址：博客 ${BLOG_BASE_URL} / 管理面板 ${ADMIN_BASE_URL}（纯 HTTP）"
+fi
+
 ok "Nginx 已生效"
 
 # 持久化部署选择（下次重跑沿用，IP/nip 不再失忆）
