@@ -583,7 +583,7 @@ wait "$_aptpid" || { tail -n 20 "$APT_LOG" >&2; die "apt-get update 失败，详
 printf '\r%*s\r' 50 ''
 heartbeat_run "apt-get install" "$APT_LOG" apt-get install -y -qq \
   ca-certificates curl git openssl sqlite3 sudo \
-  build-essential pkg-config libssl-dev \
+  build-essential pkg-config libssl-dev lld \
   nginx certbot python3-certbot-nginx \
   || { tail -n 20 "$APT_LOG" >&2; die "apt 安装失败，详见 ${APT_LOG}"; }
 cap_file "$APT_LOG" 4194304
@@ -601,6 +601,36 @@ export PATH="$HOME/.cargo/bin:/usr/local/cargo/bin:$PATH"
 command -v cargo >/dev/null 2>&1 || die "Rust 安装失败：找不到 cargo"
 CARGO_BIN="$(command -v cargo)"
 ok "Rust: $($CARGO_BIN --version)"
+
+# ---------- Rust 编译优化（对低性能 / 小内存 VPS 尤其重要）----------
+# 并行编译数：优先环境变量 BLOG_CARGO_BUILD_JOBS；否则按可用内存估算
+#   512MB 以下 → 1 并行；1GB 以下 → 2；否则取 nproc（上限 4）
+CARGO_BUILD_JOBS="${BLOG_CARGO_BUILD_JOBS:-}"
+if [[ -z "$CARGO_BUILD_JOBS" ]]; then
+  mem_kb="$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+  if [[ "$mem_kb" -lt 524288 ]]; then
+    CARGO_BUILD_JOBS=1
+  elif [[ "$mem_kb" -lt 1048576 ]]; then
+    CARGO_BUILD_JOBS=2
+  else
+    nproc_val="$(nproc 2>/dev/null || echo 4)"
+    CARGO_BUILD_JOBS="$(( nproc_val < 4 ? nproc_val : 4 ))"
+  fi
+fi
+export CARGO_BUILD_JOBS
+log "cargo 编译并行数: ${CARGO_BUILD_JOBS}"
+
+# 使用 lld 链接器（若可用），链接明显更快
+if command -v lld >/dev/null 2>&1 || [[ -x /usr/bin/lld ]]; then
+  export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-fuse-ld=lld"
+  log "Rust 链接器: lld（已启用）"
+else
+  log "Rust 链接器: 系统默认（未检测到 lld）"
+fi
+
+# 网络更稳：用 git CLI 而非 libgit2 获取 crates 依赖的 git 仓库
+export CARGO_NET_GIT_FETCH_WITH_CLI=true
+export CARGO_NET_RETRY="${CARGO_NET_RETRY:-3}"
 
 # =============================================================================
 # 第 4 步：拉取源码
