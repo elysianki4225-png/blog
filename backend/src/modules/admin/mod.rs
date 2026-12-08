@@ -13,5 +13,5 @@ pub use password::change_password;
 pub use posts::{
     create_post, delete_post, get_post_admin, list_all_posts, preview, toggle_publish, update_post,
 };
-pub use session::{login, logout, me};
+pub use session::{first_run, login, logout, me, setup_first};
 pub use stats::stats;

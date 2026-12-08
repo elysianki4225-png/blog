@@ -5,7 +5,7 @@
 
 import { api } from '../../shared/api.js';
 import { DEMO, bus } from './context.js';
-import { initAuth, setAuth } from './auth.js';
+import { initAuth, setAuth, setInsecureBanner } from './auth.js';
 import './nav.js'; // 侧栏导航绑定（副作用导入）
 import { refreshDashboard } from './dashboard.js';
 import { refreshPosts } from './posts.js';
@@ -14,14 +14,25 @@ import { initSettingsWorkbench } from './settings.js';
 import { refreshMigrationView } from './migration.js';
 
 async function refreshAll() {
-  await Promise.all([refreshDashboard(), refreshPosts(), refreshCategoryOptions()]);
+  // 容错：任何一块失败不拖垮整个后台（离线演示 / 单接口故障时依然可用）
+  const results = await Promise.allSettled([refreshDashboard(), refreshPosts(), refreshCategoryOptions()]);
+  for (const r of results) {
+    if (r.status === 'rejected') console.warn('进入后台的数据块失败：', r.reason);
+  }
 }
 
 async function enterApp() {
   setAuth('in');
   await refreshAll();
-  await initSettingsWorkbench();
-  await refreshMigrationView();
+  await initSettingsWorkbench().catch((e) => console.warn('设置工作台加载失败：', e));
+  await refreshMigrationView().catch((e) => console.warn('迁移卡加载失败：', e));
+  // 无密码不安全横幅：依据 me.passwordless 决定是否持续显示
+  try {
+    const me = await api('/api/admin/me');
+    setInsecureBanner(Boolean(me?.passwordless));
+  } catch {
+    setInsecureBanner(false);
+  }
 }
 
 // 编辑器保存/删除后请求全量刷新

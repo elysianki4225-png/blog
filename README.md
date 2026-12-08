@@ -62,7 +62,11 @@ qa/                      # jsdom 前端验收（CI 跑 34 项）
 curl -fsSL https://raw.githubusercontent.com/elysianki4225-png/blog/main/deploy/install.sh | sudo bash
 ```
 
-脚本会依次：装依赖（nginx / certbot / gcc / sqlite3）→ 装 Rust（如无）→ 拉取源码 → `cargo build --release` → 创建 `blog` 系统用户 → 写入 systemd 服务 → 配置 Nginx 反代 → 按模式配置 HTTPS → 健康检查 → 输出地址与随机管理员密码（保存在 `/root/blog-credentials.txt`）。全程带进度条（`█░` 8 步 + 百分比），编译/apt 等长步骤会原地刷新已用时，不会看起来像卡死。
+脚本会依次：装依赖（nginx / certbot / gcc / sqlite3）→ 装 Rust（如无）→ 拉取源码 → `cargo build --release` → 创建 `blog` 系统用户 → 写入 systemd 服务 → 配置 Nginx 反代 → 按模式配置 HTTPS → 健康检查 → 输出地址（`--admin-password` 指定时写入 `/root/blog-credentials.txt`；未指定则**首次进入 /admin 时自选**，见下）。全程带进度条（`█░` 8 步 + 百分比），编译/apt 等长步骤会原地刷新已用时，不会看起来像卡死。
+
+**首次进入 /admin 的两个选择**（全新安装且未指定 `--admin-password` 时）：
+1. **不设置密码，直接进入** —— 马上开始写博客；顶部会<strong>持续显示「未设置管理员密码」不安全横幅</strong>，「设置 → 修改密码」卡片也会切换为一键设置入口；补设后横幅即消失。
+2. **自动生成密码（推荐）** —— 面板生成一枚 20 位强密码并**只显示这一次**（记得复制保存）；之后按普通密码登录。忘记密码可 `Wu` → 8 重置或 `RESET_ADMIN_PASSWORD=新密码` 重启服务。
 
 **已安装过时**（存在 `/opt/blog`、`blog-backend`、`blog` 服务或数据目录）会先询问：`1) 更新`（推荐，保留数据与配置）还是 `2) 卸载后全新安装`（再确认是否删除数据目录）；非交互（`-y`）默认更新，绝不会自动删除数据。全新 VPS 则直接进入安装流程。交互等待默认 180 秒，超时按安全默认值继续。
 
@@ -75,6 +79,11 @@ curl -fsSL https://raw.githubusercontent.com/elysianki4225-png/blog/main/deploy/
 | **nip.io 免费域名** | 无域名 | 生成 `blog-xxxx.<公网IP>.nip.io`，同样可签发受信证书 |
 | **裸 IP（HTTP）** | 无域名且拒绝 nip.io | `http://你的IP` 纯明文 |
 
+**存储模式（设置 → 图片与正文存储）**：
+- **磁盘模式（默认）**：密文直接落 `/var/lib/blog/uploads/`，无需外部服务。
+- **Telegram 模式**：图片 / 视频密文全部存 TG（指定频道 / 群 / 私聊），**本机磁盘只留 `blog.db` 索引、配置与受限的密文缓存**（默认 ≈ 磁盘总量 5%，16MB–1GB；`BLOG_CACHE_MAX_MB` 可覆盖，设 `BLOG_CACHE_MAX_MB=16` 可近似关掉缓存）。
+- 上传超限（两种模式一致）：图片 &gt; 8MB、视频 &gt; 19MB 会被**拦下并询问**；图片若可压缩，会先问「要不要压缩」（缩放 + JPEG 重编码，通常视觉无损）；GIF 因会丢动画不自动压缩；视频浏览器无法可靠重编码，超限只能拦下（先用剪映 / HandBrake / ffmpeg 降码率）；上传失败会问是否重试。上游读取上限 20MB（TG getFile），所以视频压到 19MB 以下才能安全读取。
+
 ### 常用参数
 
 ```bash
@@ -82,9 +91,10 @@ sudo bash install.sh --domain blog.example.com          # 指定域名
 sudo bash install.sh --domain blog.example.com --cf yes # 套了 Cloudflare 橙色云
 sudo bash install.sh --name '我的博客'                    # 指定站点名
 sudo bash install.sh --nip yes                          # 无域名，用随机 nip.io
-sudo bash install.sh --admin-password '你的密码'         # 首次部署指定密码（≥8 位）
+sudo bash install.sh --admin-password '你的密码'         # 首次部署指定密码（≥8 位；不指定则首次进入 /admin 自选）
 sudo bash install.sh --reset-password '新密码'           # 重置管理员密码
-sudo bash install.sh --uninstall [--purge]              # 卸载（--purge 连数据一起删）
+sudo bash install.sh --uninstall                        # 保留卸载：拆掉程序/服务/Nginx 站点；保留数据库、上传、配置
+sudo bash install.sh --uninstall --purge                # 干净卸载：按安装快照删除一切并把系统还原到安装前状态
 sudo bash install.sh --update                           # 已安装时直接更新（保留数据与配置）
 sudo bash install.sh --reinstall [--purge]              # 先卸载再全新安装（数据默认保留）
 sudo bash install.sh -y                                 # 全默认（nip.io 模式）
@@ -92,7 +102,40 @@ sudo bash install.sh -y                                 # 全默认（nip.io 模
 
 脚本幂等：可重复执行（已克隆则 `git pull` 升级 + 重启服务）。
 
+## 服务器快照与卸载
+
+部署时会在 **安装前** 记录一份服务器快照（`/var/log/blog-snapshots.jsonl` + `/etc/blog/snapshots/pre-pkgs.txt`：dpkg 包清单、nginx 默认站点是否启用、现有包、用户、安装目录等基线），**安装后** 再记一份（新带入的包、创建的全部路径、域名、模式）。干净卸载（`--uninstall --purge`）依据该快照删除博客专属内容并还原系统：
+
+- 删除 systemd 服务、Nginx 站点（若安装前有默认站点则恢复）、`/opt/blog`、`/var/lib/blog`、`/etc/blog`、`/usr/local/bin/blog-backend|Wu|blog-doctor|blog-domain-apply`、自签/LE 证书（LE 域名证书默认删除，交互下可保留）、凭据文件、部署/快照日志、journald 上限
+- **apt 包默认不动**（可能多个程序共用，交互下询问才 purge 新带入的包）；dpkg 快照可用于事后核对
+- 移除 `blog` 系统用户
+
+## Wu 控制台
+
+部署完成后，VPS 上输入 **`Wu`** 回车即进入管理控制台（root）：
+
+```
+Wu            # 进入菜单
+Wu status     # 状态：服务/健康/端口/磁盘
+Wu doctor     # 自检并自动修复（见下）
+Wu logs       # 查看日志（选格式）
+Wu snapshot   # 查看部署快照
+Wu restart    # 重启博客服务
+Wu uninstall keep|clean   # 保留卸载 / 干净卸载（clean 会要求输入 YES 确认）
+```
+
+菜单里可以：状态与健康检查、查看日志（**后端 journald / 部署日志 / nginx 错误日志 / 快照 / vault.jsonl** × **最近 100/500 行、仅错误警告、关键词不分大小写、实时 follow**）、**自检自愈**（10 项：服务/健康/nginx 语法/端口/磁盘/journald 上限/vault 轮转/权限/SQLite `quick_check`/证书有效期/快照核对，多数问题自动修复）、**更新**（`git pull && build && restart`）、**快照**、**卸载**（保留 / 干净）、**重置管理员密码**。
+
+## 日志上限（防止写满磁盘）
+
+- `journalctl`：`/etc/systemd/journald.conf.d/50-blog.conf` 限制 `SystemMaxUse=64M`（部署时自动写入并 vacuum）
+- 部署/apt/cargo 日志：`/var/log/blog-deploy*.log` 超过 4MB 自动截断保留末尾 2MB
+- 快照 `blog-snapshots.jsonl`：内置 5MB 自截断
+- `vault.jsonl`（TG 迁移流水）：后端自动轮转到 `vault.jsonl.1`，阈值 `BLOG_VAULT_MAX_MB`（MB，默认 10，范围 1–100）
+- `blog-doctor` 每次自检会顺带 vacuum journald 并截断超限日志
+
 > 如果 GitHub 不可达，可先在任意机器下载本仓库，再 `sudo bash deploy/install.sh`。
+> 忘记管理员密码：VPS 执行 `Wu` → 8 重置，或 `RESET_ADMIN_PASSWORD=新密码` 重启服务后即可用新密码登录。
 
 ## 站点名字
 
@@ -116,7 +159,7 @@ STATIC_DIR=../docs DATABASE_URL=sqlite:/tmp/blog-dev.db cargo run
 # 打开 http://localhost:8080/admin     → 管理员面板
 ```
 
-本地首次启动若未设 `ADMIN_PASSWORD`，会生成随机密码打印到日志（只显示一次）；也可以 `ADMIN_PASSWORD=dev-password-123 cargo run` 指定。
+本地首次启动若未设 `ADMIN_PASSWORD`，`/admin` 会进入「无密码通道」：首次进入可选不设密码直接进（持续不安全横幅）或自动生成密码；也可以 `ADMIN_PASSWORD=dev-password-123 cargo run` 直接指定。
 
 ## GitHub Pages 预览
 

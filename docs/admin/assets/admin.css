@@ -466,3 +466,41 @@ body[data-auth="out"] .admin-shell { display: none; }
 .migration-notes summary { cursor: pointer; font-weight: 600; color: var(--md-on-surface, inherit); margin-bottom: 6px; }
 .migration-notes ul { margin: 6px 0 0; padding-left: 18px; }
 .migration-notes li { margin: 3px 0; }
+
+/* ══════════ 首次进入 / 无密码引导 ══════════ */
+.first-run-block { display: grid; gap: 12px; margin: 16px 0 4px; }
+.first-run-block[hidden] { display: none; }
+.first-run-eyebrow { margin: 0; font-size: 12px; letter-spacing: .08em; font-weight: 700; color: var(--md-primary); text-transform: uppercase; }
+.first-run-option { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 14px 16px; border-radius: 18px; border: 1.5px solid var(--md-outline-variant); background: var(--md-surface-container-low, var(--md-surface)); cursor: pointer; transition: border-color .18s var(--ease-standard, ease), box-shadow .18s var(--ease-standard, ease), transform .18s var(--ease-standard, ease); font: inherit; }
+.first-run-option:hover { border-color: var(--md-primary); box-shadow: var(--md-elevation-2, 0 2px 8px rgba(0,0,0,.08)); transform: translateY(-1px); }
+.first-run-option:focus-visible { outline: 3px solid color-mix(in srgb, var(--md-primary) 45%, transparent); outline-offset: 2px; }
+.first-run-option-icon { font-size: 26px; line-height: 1; margin-top: 2px; }
+.first-run-option-main { display: grid; gap: 4px; }
+.first-run-option-title { font-weight: 700; font-size: 16px; color: var(--md-on-surface); }
+.first-run-option-desc { font-size: 13px; line-height: 1.55; color: var(--md-on-surface-variant); }
+.first-run-toggle { background: none; border: 0; color: var(--md-primary); font: inherit; font-size: 13px; font-weight: 600; text-align: left; padding: 4px 2px; cursor: pointer; border-radius: 8px; }
+.first-run-toggle:hover { text-decoration: underline; }
+.login-form-collapsed { display: none; }
+
+.first-run-dialog .wizard-card { padding: 22px 24px; gap: 10px; width: min(460px, 100%); }
+.generated-card h2, .set-password-card h2 { margin: 0 0 6px; font-size: 21px; }
+.generated-password { display: block; font-family: var(--md-font-mono, ui-monospace, monospace); font-size: 20px; letter-spacing: .06em; padding: 14px 16px; border-radius: 14px; border: 1px dashed var(--md-outline); background: var(--md-surface-container, #f4f5fb); text-align: center; user-select: all; word-break: break-all; margin: 6px 0 4px; }
+.set-password-card form { display: grid; gap: 4px; }
+
+/* ══════════ 未设密码 不安全横幅 ══════════ */
+.insecure-banner { display: flex; align-items: center; gap: 12px; margin: 0; padding: 9px 16px; background: linear-gradient(180deg, #FDE7B4, #FCD562); color: #3F2E00; font-size: 13px; line-height: 1.45; border-bottom: 1px solid #E3B94E; position: sticky; top: 0; z-index: 30; }
+.insecure-banner[hidden] { display: none; }
+.insecure-banner-icon { font-size: 18px; }
+.insecure-banner-text code { background: rgba(63,46,0,.14); padding: 0 4px; border-radius: 4px; }
+.insecure-banner-btn { margin-left: auto; background: #3F2E00; color: #FFE9A8; border-radius: 10px; padding: 6px 14px; font-size: 13px; border: 0; cursor: pointer; font-weight: 700; white-space: nowrap; }
+.insecure-banner-btn:hover { background: #574212; }
+@media (max-width: 720px) {
+  .insecure-banner { flex-wrap: wrap; padding: 8px 12px; }
+  .insecure-banner-btn { margin-left: 0; width: 100%; }
+}
+
+/* ══════════ 设置页：无密码提示 ══════════ */
+.hint-warning { color: #B45309; }
+#passwordForm.is-passwordless #passwordFormFields { display: none; }
+#changePasswordSubmitBtn.is-hidden { display: none; }
+.storage-note-wide { grid-column: 1 / -1; }

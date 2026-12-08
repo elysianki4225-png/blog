@@ -26,6 +26,26 @@
       <h1>管理后台</h1>
       <p class="muted"><span data-site-name>博客</span> · 管理后台</p>
 
+      <!-- 首次进入（无密码通道）：二选一 -->
+      <div class="first-run-block" id="firstRunBlock" hidden>
+        <p class="first-run-eyebrow">首次进入 · 请选择</p>
+        <button type="button" class="first-run-option" id="firstRunOpenBtn">
+          <span class="first-run-option-icon" aria-hidden="true">⚠</span>
+          <span class="first-run-option-main">
+            <span class="first-run-option-title">不设置密码，直接进入</span>
+            <span class="first-run-option-desc">马上开始管理博客；进入后顶部会<strong>持续显示不安全提醒</strong>，可随时在「设置 → 修改密码」处补设。</span>
+          </span>
+        </button>
+        <button type="button" class="first-run-option" id="firstRunGenerateBtn">
+          <span class="first-run-option-icon" aria-hidden="true">🔑</span>
+          <span class="first-run-option-main">
+            <span class="first-run-option-title">自动生成密码（推荐）</span>
+            <span class="first-run-option-desc">生成一枚 20 位强密码，<strong>只显示这一次</strong>，请务必立即保存。</span>
+          </span>
+        </button>
+        <button type="button" class="first-run-toggle" id="firstRunManualToggle">已有密码？直接登录 →</button>
+      </div>
+
       <label class="field" for="passwordInput">
         <span class="field-label">管理员密码</span>
         <span class="password-wrap">
@@ -41,13 +61,60 @@
         <span class="btn-label">登 录</span>
         <span class="btn-spinner" aria-hidden="true"></span>
       </button>
-      <p class="login-hint muted">密码由部署脚本生成并保存在服务器 <code>/root/blog-credentials.txt</code>。<br />忘记密码？在 VPS 上以 <code>RESET_ADMIN_PASSWORD=新密码</code> 重启服务即可重置。</p>
+      <p class="login-hint muted">密码由部署参数 <code>--admin-password</code> 或首次进入时的选择决定；无密码则顶部会持续提醒。<br />忘记密码？在 VPS 上 <code>Wu</code> → 8 重置，或以 <code>RESET_ADMIN_PASSWORD=新密码</code> 重启服务。</p>
       <a class="login-back" href="../">← 返回博客前台</a>
     </form>
   </main>
 
+  <!-- 自动生成密码：只显示这一次 -->
+  <div class="wizard-overlay first-run-dialog" id="generatedPasswordDialog" role="dialog" aria-modal="true" aria-labelledby="generatedPasswordTitle" hidden>
+    <div class="wizard-card generated-card">
+      <p class="wizard-eyebrow">自动生成密码</p>
+      <h2 id="generatedPasswordTitle">请立即保存（只显示这一次）</h2>
+      <p class="muted small">关闭本窗口后无法再次查看；忘记密码只能在 VPS 上 <code>Wu</code> → 8 或 <code>RESET_ADMIN_PASSWORD</code> 重置。</p>
+      <code class="generated-password" id="generatedPasswordValue">…</code>
+      <div class="settings-actions">
+        <button class="btn btn-outlined" type="button" id="copyGeneratedPasswordBtn">复制密码</button>
+        <button class="btn btn-filled" type="button" id="generatedPasswordDoneBtn">我已保存，进入后台</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设置管理员密码（横幅 / 设置页复用） -->
+  <div class="wizard-overlay first-run-dialog" id="setPasswordModal" role="dialog" aria-modal="true" aria-labelledby="setPasswordTitle" hidden>
+    <div class="wizard-card set-password-card">
+      <div class="panel-head"><h2 id="setPasswordTitle">设置管理员密码</h2></div>
+      <p class="muted small" style="margin:0 0 12px">设置后顶部不安全横幅与登录页首次引导会消失。建议用密码管理器生成并保存。</p>
+      <form id="setPasswordForm" novalidate>
+        <label class="field"><span class="field-label">新密码（至少 8 位）</span>
+          <span class="password-wrap">
+            <input class="field-input" id="setPasswordInput" type="password" autocomplete="new-password" minlength="8" required placeholder="至少 8 个字符" />
+            <button type="button" class="icon-btn password-toggle" id="setPasswordToggleBtn" aria-label="显示 / 隐藏密码">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </span>
+        </label>
+        <label class="field"><span class="field-label">确认新密码</span>
+          <input class="field-input" id="setPasswordConfirmInput" type="password" autocomplete="new-password" minlength="8" required placeholder="再输一遍" />
+        </label>
+        <p class="login-error" id="setPasswordError" role="alert" hidden></p>
+        <div class="settings-actions">
+          <button class="btn btn-text" type="button" id="setPasswordCancelBtn">取消</button>
+          <button class="btn btn-filled" type="submit" id="setPasswordSubmitBtn">保存并启用</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- ══════════ 应用外壳（登录后） ══════════ -->
   <div class="admin-shell" id="appView" hidden>
+
+    <!-- 无密码不安全横幅：持续显示，直到设置密码 -->
+    <div class="insecure-banner" id="insecureBanner" role="alert" hidden>
+      <span class="insecure-banner-icon" aria-hidden="true">⚠</span>
+      <span class="insecure-banner-text"><strong>未设置管理员密码</strong> —— 任何能访问 <code>/admin</code> 的人都可以管理整个博客（发文 / 删文 / 读配置）。</span>
+      <button class="btn btn-filled insecure-banner-btn" id="setPasswordNowBtn" type="button">立即设置密码</button>
+    </div>
 
     <!-- 移动端顶栏 -->
     <header class="appbar glass admin-appbar">
@@ -304,6 +371,7 @@
           <div class="card panel settings-card">
             <div class="panel-head"><h2>图片与正文存储</h2><span class="status-pill" id="storagePill">磁盘</span></div>
             <p class="muted small tight">正文与图片统一 AES-256-GCM 密文存储；选项决定密文落地在哪。切换后已发布内容不受影响。</p>
+            <p class="hint muted small tight" id="storageModeNote">Telegram 模式：<strong>图片 / 视频密文全部存 TG</strong>，本机磁盘只留 <code>blog.db</code> 索引、配置与受限的密文缓存。上传超限：图片 &gt; 8MB、视频 &gt; 19MB 会被<strong>拦下询问</strong>；图片若可压缩，会先问「要不要压缩」。上游读取上限 20MB（getFile）。</p>
             <div class="storage-options" role="radiogroup" aria-label="存储模式">
               <label class="storage-option" data-mode="disk">
                 <input type="radio" name="storageMode" value="disk" checked />
@@ -551,10 +619,14 @@
           <!-- ── 修改密码 ── -->
           <form class="card panel settings-card" id="passwordForm">
             <div class="panel-head"><h2>修改密码</h2></div>
+            <p class="hint hint-warning small" id="passwordlessSettingsHint" hidden>当前<strong>未设置管理员密码</strong>：整个面板对外开放。建议用下方按钮直接设置（不需要旧密码）。</p>
+            <button class="btn btn-filled" type="button" id="setPasswordInlineBtn" hidden>立即设置管理员密码</button>
+            <div id="passwordFormFields">
             <label class="field"><span class="field-label">当前密码</span><input class="field-input" name="current" type="password" autocomplete="current-password" required /></label>
             <label class="field"><span class="field-label">新密码（至少 8 位）</span><input class="field-input" name="next" type="password" autocomplete="new-password" required minlength="8" /></label>
             <label class="field"><span class="field-label">确认新密码</span><input class="field-input" name="confirm" type="password" autocomplete="new-password" required minlength="8" /></label>
-            <div class="settings-actions"><button class="btn btn-filled" type="submit">更新密码</button></div>
+            <div class="settings-actions"><button class="btn btn-filled" type="submit" id="changePasswordSubmitBtn">更新密码</button></div>
+            </div>
           </form>
 
           <!-- ── 关于 ── -->
@@ -644,7 +716,8 @@
               </span>
             </label>
           </div>
-          <div class="storage-telegram" id="wizTgFields" hidden>
+          <p class="hint muted small tight" id="wizStorageHint">Telegram 模式下图片 / 视频密文全部存 TG，本机只留索引与受限缓存；上传超过 20MB 无法读取。首次进入后台可选「不设密码直接进入」（持续不安全提醒）或「自动生成密码」。</p>
+            <div class="storage-telegram" id="wizTgFields" hidden>
             <label class="field">
               <span class="field-label">Bot Token</span>
               <input class="field-input mono" id="wizTgToken" type="password" placeholder="123456789:AA-…" autocomplete="off" spellcheck="false" />

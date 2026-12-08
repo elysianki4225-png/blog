@@ -100,6 +100,8 @@ pub struct PostInput {
 /// 登录请求体。
 #[derive(Deserialize)]
 pub struct LoginInput {
+    /// 无密码首次进入通道开启时可以为空（serde 兜底缺省字段）
+    #[serde(default)]
     pub password: String,
 }
 
@@ -108,6 +110,15 @@ pub struct LoginInput {
 pub struct PasswordInput {
     pub current: String,
     pub next: String,
+}
+
+/// 首次进入 /admin 的引导选择体。
+/// mode: open（不设密码直接进）| generate（自动生成一枚，接口只返回这一次）| set（手动设置）
+#[derive(Deserialize)]
+pub struct SetupFirstInput {
+    pub mode: String,
+    #[serde(default)]
+    pub password: Option<String>,
 }
 
 /// Markdown 预览请求体。

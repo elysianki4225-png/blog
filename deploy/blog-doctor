@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# =============================================================================
+# 博客 · 自检 & 错误修复（blog-doctor）
+# 由 Wu 控制台调用，也可以单独运行。
+# 规则：能安全自动修复的就修（启动/重启服务、恢复 nginx 链接、修权限、清理日志）；
+#       不能确定的只报告，绝不擅自删数据。
+# =============================================================================
+set -uo pipefail
+
+CONF=/etc/blog/wu.conf
+[[ -f "$CONF" ]] || { echo "未检测到博客安装（缺少 $CONF）。" >&2; exit 1; }
+. "$CONF"
+: "${SERVICE_NAME:=blog}" "${INSTALL_DIR:=/opt/blog}" "${DATA_DIR:=/var/lib/blog}" "${CONF_DIR:=/etc/blog}"
+: "${ENV_FILE:=${CONF_DIR}/blog.env}" "${NGINX_SITE:=/etc/nginx/sites-available/blog}" "${NGINX_LINK:=/etc/nginx/sites-enabled/blog}"
+: "${DEPLOY_LOG:=/var/log/blog-deploy.log}" "${SNAPSHOT_LOG:=/var/log/blog-snapshots.jsonl}"
+: "${APP_USER:=blog}" "${BIN_PATH:=/usr/local/bin/blog-backend}"
+: "${DOMAIN:=}" "${WU_PATH:=/usr/local/bin/Wu}" "${DOCTOR_PATH:=/usr/local/bin/blog-doctor}"
+
+C_RESET=$'\033[0m'; C_BOLD=$'\033[1m'
+C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'; C_RED=$'\033[31m'; C_CYAN=$'\033[36m'
+[[ -t 1 ]] || { C_RESET=""; C_BOLD=""; C_GREEN=""; C_YELLOW=""; C_RED=""; C_CYAN=""; }
+
+PASS=0; FAIL=0; FIXED=0; WARN=0
+step() { printf '\n%s[%d/10] %s%s\n' "$C_CYAN" "$1" "$2" "$C_RESET"; }
+ok()   { PASS=$((PASS+1)); printf '  %s✔%s %s\n' "$C_GREEN" "$C_RESET" "$*"; }
+fail() { FAIL=$((FAIL+1)); printf '  %s✖%s %s\n' "$C_RED" "$C_RESET" "$*"; }
+warn() { WARN=$((WARN+1)); printf '  %s⚠%s %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
+fixed(){ FIXED=$((FIXED+1)); printf '  %s🔧 已修复：%s%s\n' "$C_YELLOW" "$*" "$C_RESET"; }
+
+step 1 "systemd 服务状态"
+if systemctl is-active --quiet "$SERVICE_NAME"; then
+  ok "服务 ${SERVICE_NAME} 运行中"
+else
+  warn "服务未运行，尝试启动……"
+  systemctl start "$SERVICE_NAME" 2>/dev/null || true
+  sleep 2
+  if systemctl is-active --quiet "$SERVICE_NAME"; then
+    fixed "服务已启动"
+  else
+    fail "服务启动失败；最近日志："
+    journalctl -u "$SERVICE_NAME" -n 30 --no-pager | sed 's/^/      /'
+  fi
+fi
+
+step 2 "HTTP 健康检查（/api/health）"
+health_ok() { curl -fsS --max-time 3 http://127.0.0.1:8080/api/health >/dev/null 2>&1; }
+if health_ok; then
+  ok "后端响应正常"
+else
+  warn "健康检查失败，重启服务后复查……"
+  systemctl restart "$SERVICE_NAME" 2>/dev/null || true
+  sleep 3
+  if health_ok; then fixed "重启服务后健康检查通过"; else fail "重启后仍不可用（见 Wu → 3 查看日志）"; fi
+fi
+
+step 3 "Nginx 站点配置"
+if [[ ! -e "$NGINX_LINK" && ! -L "$NGINX_LINK" ]]; then
+  if [[ -f "$NGINX_SITE" ]]; then
+    ln -sf "$NGINX_SITE" "$NGINX_LINK" && fixed "恢复了 sites-enabled 链接"
+  else
+    fail "${NGINX_SITE} 不存在，无法恢复（可能被手动删除）"
+  fi
+else
+  ok "Nginx 站点链接存在"
+fi
+if command -v nginx >/dev/null 2>&1; then
+  if nginx -t 2>/tmp/blog-nginx-t.err; then
+    ok "nginx -t 通过"
+    systemctl reload nginx 2>/dev/null || true
+  else
+    fail "nginx -t 失败："
+    sed 's/^/      /' /tmp/blog-nginx-t.err
+  fi
+else
+  warn "未检测到 nginx 命令"
+fi
+
+step 4 "端口 8080 占用"
+if command -v ss >/dev/null 2>&1; then
+  owner=$(ss -ltnp 2>/dev/null | grep -E ':8080\b' | head -1)
+  if [[ -z "$owner" ]]; then
+    warn "8080 端口无人监听（服务可能仍在启动中）"
+  elif printf '%s' "$owner" | grep -q blog-backend; then
+    ok "8080 端口由 blog-backend 占用"
+  else
+    fail "8080 被其他进程占用：$owner"
+  fi
+else
+  warn "ss 不可用，跳过端口检查"
+fi
+
+step 5 "磁盘空间"
+free_b=$(df -B1 / 2>/dev/null | tail -1 | awk '{print $4}')
+total_b=$(df -B1 / 2>/dev/null | tail -1 | awk '{print $2}')
+if [[ "${free_b:-0}" -lt 536870912 ]]; then
+  warn "磁盘只剩 $(( free_b / 1024 / 1024 ))MB，自动清理日志……"
+  journalctl --vacuum-size=32M >/dev/null 2>&1 && fixed "journald 已裁剪到 32MB"
+  rm -f /var/log/blog-deploy-apt.log /var/log/blog-deploy-cargo.log && fixed "清理部署中间日志"
+  cap_keep=$((1024 * 1024))
+  [[ -f "$DEPLOY_LOG" ]] && tail -c "$cap_keep" "$DEPLOY_LOG" > "${DEPLOY_LOG}.tmp" && mv "${DEPLOY_LOG}.tmp" "$DEPLOY_LOG" && fixed "部署日志截断到 1MB"
+  free_after=$(df -B1 / | tail -1 | awk '{print $4}')
+  if [[ "$free_after" -lt 536870912 ]]; then fail "清理后仍不足 512MB（$(( free_after / 1024 / 1024 ))MB），请人工清理"; fi
+ elif [[ "${free_b:-0}" -lt 1073741824 ]]; then
+  warn "磁盘剩余 $(( free_b / 1024 / 1024 ))MB（共 $(( total_b / 1024 / 1024 / 1024 ))GB），偏小"
+else
+  ok "磁盘剩余 $(( free_b / 1024 / 1024 / 1024 ))GB（共 $(( total_b / 1024 / 1024 / 1024 ))GB）"
+fi
+
+step 6 "日志体积（journal / vault / 部署）"
+if command -v journalctl >/dev/null 2>&1; then
+  jbytes=$(journalctl --disk-usage 2>/dev/null | grep -oE '[0-9.]+[KMGT]' | head -1)
+  vacuum_out=$(journalctl --vacuum-size=64M 2>&1 | tail -1 || true)
+  fixed "journald 已设上限并裁剪到 64MB（当前占用：${jbytes:-未知}）"
+fi
+vault="$DATA_DIR/vault.jsonl"
+if [[ -f "$vault" ]]; then
+  vbytes=$(stat -c%s "$vault" 2>/dev/null || echo 0)
+  if [[ "$vbytes" -gt 10485760 ]]; then
+    mv "$vault" "${vault}.1" && fixed "vault.jsonl 已轮转（${vbytes} 字节 → .1）"
+  else
+    ok "vault.jsonl 大小正常（$(( vbytes / 1024 ))KB）"
+  fi
+else
+  ok "vault.jsonl 不存在（还没有 TG/媒体操作）"
+fi
+for f in "$DEPLOY_LOG" "/var/log/blog-deploy-apt.log" "/var/log/blog-deploy-cargo.log"; do
+  if [[ -f "$f" ]]; then
+    sz=$(stat -c%s "$f" 2>/dev/null || echo 0)
+    if [[ "$sz" -gt 4194304 ]]; then tail -c 4194304 "$f" > "${f}.tmp" && mv "${f}.tmp" "$f" && fixed "$(basename "$f") 截断到 4MB"; fi
+  fi
+done
+
+step 7 "数据目录与配置权限"
+if [[ -d "$DATA_DIR" ]]; then
+  owner=$(stat -c '%U:%G' "$DATA_DIR" 2>/dev/null)
+  if [[ "$owner" != "$APP_USER:$APP_USER" ]]; then
+    chown -R "$APP_USER:$APP_USER" "$DATA_DIR" && fixed "${DATA_DIR} 属主修正为 ${APP_USER}"
+  else
+    ok "${DATA_DIR} 属主正确（${owner}）"
+  fi
+else
+  fail "数据目录 ${DATA_DIR} 不存在"
+fi
+chmod 700 /etc/blog 2>/dev/null && chmod 600 "$ENV_FILE" 2>/dev/null && ok "配置目录 700 / blog.env 600"
+
+step 8 "SQLite 数据库完整性"
+db="$DATA_DIR/blog.db"
+if [[ -f "$db" ]] && command -v sqlite3 >/dev/null 2>&1; then
+  q=$(sqlite3 "$db" 'PRAGMA quick_check;' 2>/dev/null | head -1)
+  if [[ "$q" == "ok" ]]; then ok "数据库 quick_check 通过"; else fail "数据库 quick_check 异常：$q"; fi
+else
+  warn "数据库不存在或 sqlite3 不可用，跳过"
+fi
+
+step 9 "证书有效期（如使用 HTTPS）"
+if [[ -n "${DOMAIN:-}" && -d "/etc/letsencrypt/live/$DOMAIN" ]]; then
+  expiry=$(openssl x509 -enddate -noout -in "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" 2>/dev/null | cut -d= -f2)
+  if [[ -n "$expiry" ]]; then
+    days=$(( ( $(date -d "$expiry" +%s) - $(date +%s) ) / 86400 ))
+    if [[ "$days" -lt 14 ]]; then warn "证书仅剩 ${days} 天，建议 Wu → 5 更新或手动 certbot renew"; else ok "证书有效（剩余 ${days} 天）"; fi
+  fi
+else
+  ok "无本机签发的域名证书（裸 HTTP 或 CF 模式），跳过"
+fi
+
+step 10 "快照与凭据"
+[[ -f "$SNAPSHOT_LOG" ]] && ok "部署快照存在：${SNAPSHOT_LOG}（$(wc -l < "$SNAPSHOT_LOG") 条）" || warn "缺少快照日志（老版本安装，卸载时将使用内置清单）"
+[[ -f "$ENV_FILE" ]] && ok "配置文件存在：${ENV_FILE}" || fail "缺少 ${ENV_FILE}"
+# 无密码通道提示（首次进入可直接进 /admin；不是错误，提醒去设置密码）
+if command -v sqlite3 >/dev/null 2>&1 && [[ -f "$DATA_DIR/blog.db" ]]; then
+  pwless=$(sqlite3 "$DATA_DIR/blog.db" "SELECT value FROM meta WHERE key='admin_passwordless'" 2>/dev/null)
+  has_hash=$(sqlite3 "$DATA_DIR/blog.db" "SELECT count(*) FROM meta WHERE key='admin_password_hash'" 2>/dev/null)
+  if [[ "$pwless" == "1" && "$has_hash" == "0" ]]; then
+    warn "/admin 未设置管理员密码（无密码通道开启）—— 登录页可选「不设置密码直接进入」；设置后自动关闭并消除横幅"
+  else
+    ok "管理员密码已设置（/admin 受保护）"
+  fi
+fi
+
+printf '\n%s════════ 自检结果 ════════%s\n' "$C_BOLD" "$C_RESET"
+printf '  通过 %d 项 · 警告 %d 项 · 自动修复 %d 项 · 失败 %d 项\n' "$PASS" "$WARN" "$FIXED" "$FAIL"
+if [[ "$FAIL" -gt 0 ]]; then
+  printf '  %s有需要人工介入的问题，详见上方 ✖ 项。%s\n' "$C_RED" "$C_RESET"
+  exit 1
+fi
+exit 0

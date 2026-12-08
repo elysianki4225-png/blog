@@ -98,6 +98,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/admin/login", post(modules::admin::login))
         .route("/api/admin/logout", post(modules::admin::logout))
         .route("/api/admin/me", get(modules::admin::me))
+        .route("/api/admin/first-run", get(modules::admin::first_run))
+        .route("/api/admin/setup-first", post(modules::admin::setup_first))
         // 管理端文章
         .route("/api/admin/posts", get(modules::admin::list_all_posts).post(modules::admin::create_post))
         .route("/api/admin/posts/{id}", get(modules::admin::get_post_admin).put(modules::admin::update_post).delete(modules::admin::delete_post))
