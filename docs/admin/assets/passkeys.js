@@ -10,7 +10,7 @@
 
 import { api, escapeHtml } from '../../shared/api.js';
 import { showSnackbar, confirmDialog } from '../../shared/ui.js';
-import { DEMO, $ } from './context.js';
+import { $ } from './context.js';
 
 /* ---------- base64url 工具 ---------- */
 
@@ -102,10 +102,6 @@ export function initPasskeyLogin(onEnterApp) {
   }
 
   btn.addEventListener('click', async () => {
-    if (DEMO) {
-      showSnackbar('预览模式没有后端，无法体验安全密钥');
-      return;
-    }
     btn.classList.add('loading');
     btn.disabled = true;
     const originalLabel = btn.querySelector('.btn-label')?.textContent;
@@ -164,10 +160,6 @@ function formatTs(ts) {
 }
 
 export async function refreshPasskeyList() {
-  if (DEMO) {
-    renderPasskeyList([]);
-    return;
-  }
   try {
     const res = await api('/api/admin/passkeys');
     renderPasskeyList(res?.keys || []);
@@ -191,10 +183,6 @@ export function initPasskeySettings() {
   }
 
   registerBtn?.addEventListener('click', async () => {
-    if (DEMO) {
-      showSnackbar('预览模式没有后端，无法注册安全密钥');
-      return;
-    }
     const label = ($('passkeyLabelInput')?.value || '').trim();
     registerBtn.disabled = true;
     try {

@@ -15,14 +15,6 @@ const ICONS = {
 
 const LABELS = { github: 'GitHub', telegram: 'Telegram', email: '邮箱', qq: 'QQ' };
 
-/** 演示（DEMO）模式下的默认值：github/telegram/email 演示开，QQ 空置 */
-const DEMO_SOCIALS = {
-  github: { url: 'https://github.com/your-username', on: true },
-  telegram: { url: 'https://t.me/your-channel', on: true },
-  email: { url: 'hello@example.com', on: true },
-  qq: { url: '', on: false },
-};
-
 /** 清洗 href：只允许白名单协议；裸邮箱补 mailto: */
 export function safeSocialHref(raw, key) {
   const v = String(raw || '').trim();
@@ -36,7 +28,7 @@ export function safeSocialHref(raw, key) {
 
 /** 从 /api/health 的 socials 字段提取可渲染的链接列表 */
 export function activeSocials(socials) {
-  const source = socials && typeof socials === 'object' ? socials : DEMO_SOCIALS;
+  const source = socials && typeof socials === 'object' ? socials : {};
   const out = [];
   for (const key of ['github', 'telegram', 'email', 'qq']) {
     const item = source[key];

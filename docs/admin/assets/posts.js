@@ -4,7 +4,7 @@
 
 import { api, escapeHtml } from '../../shared/api.js';
 import { showSnackbar, confirmDialog } from '../../shared/ui.js';
-import { DEMO, $, demoStore, debounce, statusChip, shortDate, bus } from './context.js';
+import { $, debounce, statusChip, shortDate, bus } from './context.js';
 
 /* ================================================================
    文章列表（过滤 + 搜索）
@@ -51,16 +51,6 @@ function renderPostsTable(rows) {
 
 export async function refreshPosts() {
   try {
-    if (DEMO) {
-      listState.all = demoStore.listAll().map(demoStore.summaryOf);
-      const filtered = filteredPosts();
-      listState.total = filtered.length;
-      listState.totalPages = Math.max(1, Math.ceil(filtered.length / listState.perPage));
-      if (listState.page > listState.totalPages) listState.page = listState.totalPages;
-      const start = (listState.page - 1) * listState.perPage;
-      renderPostsTable(filtered.slice(start, start + listState.perPage));
-      return;
-    }
     const params = new URLSearchParams({ page: String(listState.page), per_page: String(listState.perPage) });
     if (listState.q) params.set('q', listState.q);
     if (listState.filter !== 'all') params.set('status', listState.filter);
@@ -117,13 +107,8 @@ $('postsTable').addEventListener('click', async (e) => {
 
 async function togglePublish(id) {
   try {
-    if (DEMO) {
-      const published = demoStore.togglePublish(id);
-      showSnackbar(published ? '已发布 🎉' : '已转为草稿');
-    } else {
-      const { published } = await api(`/api/admin/posts/${id}/toggle-publish`, { method: 'POST' });
-      showSnackbar(published ? '已发布 🎉' : '已转为草稿');
-    }
+    const { published } = await api(`/api/admin/posts/${id}/toggle-publish`, { method: 'POST' });
+    showSnackbar(published ? '已发布 🎉' : '已转为草稿');
     await refreshAll();
   } catch (err) {
     showSnackbar(`操作失败：${err.message}`);
@@ -139,8 +124,7 @@ async function askDelete(post) {
   });
   if (!ok) return;
   try {
-    if (DEMO) demoStore.remove(post.id);
-    else await api(`/api/admin/posts/${post.id}`, { method: 'DELETE' });
+    await api(`/api/admin/posts/${post.id}`, { method: 'DELETE' });
     showSnackbar('已删除');
     await refreshAll();
   } catch (err) {
