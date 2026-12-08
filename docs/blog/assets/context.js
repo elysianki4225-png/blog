@@ -4,11 +4,14 @@
 
 import { apiHealth } from '../../shared/api.js';
 import { initTheme, toggleTheme, bindDrawer, initSite } from '../../shared/ui.js';
+import { renderSocials } from '../../shared/socials.js';
 
 /* ================= 通用初始化 ================= */
 initTheme();
 export const HEALTH = await apiHealth();
 initSite(undefined, HEALTH?.site_name);
+document.querySelectorAll('[data-socials]').forEach((el) =>
+  renderSocials(el, HEALTH?.socials, { className: 'social-btn' }));
 document.querySelectorAll('[data-theme-toggle]').forEach((btn) =>
   btn.addEventListener('click', toggleTheme));
 document.querySelectorAll('#footerYear').forEach((el) => {
