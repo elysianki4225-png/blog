@@ -9,8 +9,6 @@ pub struct PostRow {
     pub slug: String,
     pub title: String,
     pub excerpt: String,
-    pub content_md: String,
-    pub content_html: String,
     pub published: i64,
     pub view_count: i64,
     pub created_at: String,

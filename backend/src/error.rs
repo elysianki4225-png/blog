@@ -21,6 +21,9 @@ pub enum AppError {
     #[error("not found")]
     NotFound,
 
+    #[error("gone")]
+    Gone,
+
     #[error("conflict: {0}")]
     Conflict(String),
 
@@ -46,6 +49,7 @@ impl IntoResponse for AppError {
                 (StatusCode::TOO_MANY_REQUESTS, "尝试过于频繁，请稍后再试".to_string())
             }
             AppError::NotFound => (StatusCode::NOT_FOUND, "资源不存在".to_string()),
+            AppError::Gone => (StatusCode::GONE, "资源已丢失（密文文件缺失）".to_string()),
             AppError::Conflict(m) => (StatusCode::CONFLICT, m.clone()),
             AppError::Sqlx(e) => {
                 tracing::error!("sqlx error: {e}");

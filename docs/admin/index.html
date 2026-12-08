@@ -11,6 +11,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Serif:opsz,wght@8..144,600&family=Roboto+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <script src="../shared/accent.js"></script>
+  <script>try { window.BlogAccent && BlogAccent.applyCached(); } catch (e) {}</script>
   <link rel="stylesheet" href="./assets/admin.css" />
 </head>
 <body data-auth="out">
@@ -145,6 +147,11 @@
             </table>
           </div>
         </div>
+        <nav class="pager" id="postsPager" aria-label="文章分页">
+          <button class="btn btn-outlined btn-sm" id="postsPrevPage" type="button">← 上一页</button>
+          <span class="muted small" id="postsPageLabel">第 1 页 / 共 1 页</span>
+          <button class="btn btn-outlined btn-sm" id="postsNextPage" type="button">下一页 →</button>
+        </nav>
       </section>
 
       <!-- ── 编辑器 ── -->
@@ -177,6 +184,15 @@
             </label>
             <div class="editor-panes">
               <div class="pane pane-edit" id="paneEdit">
+                <div class="editor-toolbar" id="editorToolbar">
+                  <button type="button" class="tool-btn" id="insertImageBtn" title="上传图片并插入 Markdown（密文存储）">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10.5" r="1.4"/><path d="M21 15.5l-4.8-4.8a1.5 1.5 0 0 0-2.1 0L6 19"/></svg>
+                    插入图片
+                  </button>
+                  <span class="tool-hint muted">密文存储 · <span id="storageModeHint">磁盘</span></span>
+                  <span class="upload-progress" id="uploadProgress" aria-hidden="true" hidden><span class="upload-progress-bar" id="uploadProgressBar"></span></span>
+                </div>
+                <input type="file" id="imageFileInput" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" hidden />
                 <textarea class="field-textarea content-editor" id="fieldContent" placeholder="# 开始写作……\n\n支持 **Markdown**：标题 / 表格 / 代码块 / 任务列表 / 脚注" aria-label="正文（Markdown）" spellcheck="false"></textarea>
               </div>
               <div class="pane pane-preview" id="panePreview" aria-live="polite">
@@ -203,25 +219,255 @@
       <!-- ── 设置 ── -->
       <section class="admin-section" id="section-settings" aria-label="设置">
         <div class="section-title-row">
-          <div><h1>设置</h1><p class="muted small">账号与站点信息</p></div>
+          <div><h1>设置</h1><p class="muted small">站点外观 · 存储 · 域名绑定与 CDN · 账号安全</p></div>
+          <button class="btn btn-outlined" id="rerunWizardBtn" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            重新运行向导
+          </button>
         </div>
+
         <div class="settings-grid">
+          <!-- ── 站点与主题色 ── -->
+          <form class="card panel settings-card" id="siteForm">
+            <div class="panel-head"><h2>站点与主题色</h2><span class="status-pill" id="accentPill">#0B57D0</span></div>
+            <label class="field">
+              <span class="field-label">站点名称（博客名，显示在标题栏与页脚）</span>
+              <input class="field-input" id="siteNameInput" maxlength="80" required autocomplete="off" placeholder="我的博客" />
+            </label>
+            <div class="field">
+              <span class="field-label">主题主色</span>
+              <div class="accent-swatches" id="accentSwatches" role="radiogroup" aria-label="预设主题色"></div>
+              <div class="accent-custom-row">
+                <input type="color" id="accentCustom" value="#0b57d0" aria-label="自定义主题色" />
+                <input class="field-input accent-hex" id="accentHex" value="#0B57D0" spellcheck="false" maxlength="7" pattern="#[0-9a-fA-F]{6}" aria-label="主题色 hex 值" />
+                <span class="accent-live" id="accentLive" aria-hidden="true"><button type="button" class="btn btn-filled accent-live-btn">Aa</button><span class="chip accent-live-chip">按钮样式</span></span>
+              </div>
+            </div>
+            <p class="hint muted small">前台与后台同步换色；暗色令牌、容器色、投影色自动推导。</p>
+            <div class="settings-actions"><button class="btn btn-filled" type="submit">保存外观</button></div>
+          </form>
+
+          <!-- ── 图片与正文存储 ── -->
+          <div class="card panel settings-card">
+            <div class="panel-head"><h2>图片与正文存储</h2><span class="status-pill" id="storagePill">磁盘</span></div>
+            <p class="muted small tight">正文与图片统一 AES-256-GCM 密文存储；选项决定密文落地在哪。切换后已发布内容不受影响。</p>
+            <div class="storage-options" role="radiogroup" aria-label="存储模式">
+              <label class="storage-option" data-mode="disk">
+                <input type="radio" name="storageMode" value="disk" checked />
+                <span class="storage-option-body">
+                  <span class="storage-option-title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="6" rx="2"/><rect x="2.5" y="13" width="19" height="6" rx="2"/><path d="M6.5 8h.01M6.5 16h.01"/></svg>服务器本地磁盘</span>
+                  <small>密文落 <code>/var/lib/blog/uploads/</code>。无需外部服务，读取快。</small>
+                </span>
+              </label>
+              <label class="storage-option" data-mode="telegram">
+                <input type="radio" name="storageMode" value="telegram" />
+                <span class="storage-option-body">
+                  <span class="storage-option-title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>Telegram Bot（加密）</span>
+                  <small>密文发到指定频道 / 群 / 私聊；服务器留密文缓存，读取等同磁盘速度。</small>
+                </span>
+              </label>
+            </div>
+            <div class="storage-telegram" id="tgFields" hidden>
+              <label class="field">
+                <span class="field-label">Bot Token <em class="req">必填</em></span>
+                <span class="password-wrap">
+                  <input class="field-input mono" id="tgTokenInput" type="password" placeholder="123456789:AA-…" autocomplete="off" spellcheck="false" />
+                  <button type="button" class="icon-btn password-toggle" id="tgTokenToggle" aria-label="显示 / 隐藏 Token"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+                </span>
+              </label>
+              <label class="field">
+                <span class="field-label">Chat ID <em class="req">必填</em></span>
+                <input class="field-input mono" id="tgChatIdInput" placeholder="@channelname 或 -1001234567890" autocomplete="off" spellcheck="false" />
+              </label>
+              <div class="storage-tg-actions">
+                <button class="btn btn-outlined" type="button" id="tgTestBtn">测试连接</button>
+                <span class="small" id="tgTestResult" role="status"></span>
+              </div>
+              <p class="hint muted small">密钥固定驻留服务器 <code>/var/lib/blog/secret.key</code>（不可改、不出服务器）；TG 中只有密文。频道需先把 bot 设为管理员；私聊需用户先给 bot 发 <code>/start</code>。</p>
+            </div>
+            <div class="settings-actions"><button class="btn btn-filled" type="button" id="storageSaveBtn">保存存储设置</button></div>
+          </div>
+
+          <!-- ── 域名与 CDN（Android 风格双滑动开关） ── -->
+          <form class="card panel settings-card settings-card-wide" id="domainForm">
+            <div class="panel-head"><h2>域名与 CDN</h2><span class="status-pill" id="domainStatusPill">直连</span></div>
+            <p class="muted small tight">与 n-ui 同款绑定模型：用户端 / 管理端可独立配置 CDN、回源端口、证书与防护策略。「保存配置」只落盘不重载；「应用更改」会校验 → 暂存证书 → 生成 Nginx → 测试并重载，任一步失败整体回滚。</p>
+            <p class="demo-only-note" id="domainDemoNote" hidden>GitHub Pages 演示环境没有服务器，无法应用域名配置（需在真实部署的后台操作）。</p>
+
+            <div class="form-grid two">
+              <label class="field">
+                <span class="field-label">用户端域名（博客前台）</span>
+                <input class="field-input mono" id="userHostInput" placeholder="blog.example.com" autocomplete="off" spellcheck="false" />
+              </label>
+              <label class="field">
+                <span class="field-label">管理端域名（留空 = 同域名 /admin/）</span>
+                <input class="field-input mono" id="adminHostInput" placeholder="manage.example.com" autocomplete="off" spellcheck="false" />
+              </label>
+            </div>
+
+            <div class="switch-row">
+              <label class="switch switch-lg" for="orangeCloudToggle">
+                <input type="checkbox" id="orangeCloudToggle" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+                <span class="switch-label">Cloudflare <strong>小黄云</strong>（橙色云代理）</span>
+              </label>
+              <span class="muted small" id="orangeCloudHint">关闭 = 直连源站，HTTP 80 → HTTPS 443（Let's Encrypt）</span>
+            </div>
+
+            <div class="domain-advanced" id="cdnFields" hidden>
+              <div class="form-grid four">
+                <label class="field">
+                  <span class="field-label">CDN</span>
+                  <select class="field-input" id="cdnSelect">
+                    <option value="cloudflare">Cloudflare</option>
+                    <option value="custom">第三方 CDN</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">CDN 名称</span>
+                  <input class="field-input" id="cdnNameInput" maxlength="40" placeholder="Cloudflare" autocomplete="off" />
+                </label>
+                <label class="field">
+                  <span class="field-label">回源加密（三种规则）</span>
+                  <select class="field-input" id="sslModeSelect">
+                    <option value="flexible">Flexible — 回源 HTTP</option>
+                    <option value="full">Full — 回源 HTTPS（自签名可）</option>
+                    <option value="strict">Full (Strict) — 受信源证书</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">真实 IP 头</span>
+                  <select class="field-input" id="realIpHeaderSelect">
+                    <option value="cf-connecting-ip">CF-Connecting-IP</option>
+                    <option value="x-forwarded-for">X-Forwarded-For</option>
+                    <option value="x-real-ip">X-Real-IP</option>
+                    <option value="true-client-ip">True-Client-IP</option>
+                  </select>
+                </label>
+              </div>
+              <div class="form-grid two">
+                <div class="field">
+                  <span class="field-label">回源 HTTP 端口</span>
+                  <div class="port-row">
+                    <input class="field-input mono port-input" id="cfHttpPortInput" type="number" min="1" max="65535" value="80" inputmode="numeric" />
+                    <div class="port-chips" id="httpPortChips"></div>
+                  </div>
+                </div>
+                <div class="field">
+                  <span class="field-label">回源 HTTPS 端口</span>
+                  <div class="port-row">
+                    <input class="field-input mono port-input" id="cfHttpsPortInput" type="number" min="1" max="65535" value="443" inputmode="numeric" />
+                    <div class="port-chips" id="httpsPortChips"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="switch-row">
+                <label class="switch" for="cfOnlyToggle">
+                  <input type="checkbox" id="cfOnlyToggle" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span class="switch-label">仅允许 Cloudflare 节点回源 <span class="muted">（防火墙级拒绝直连，等价 n-ui 的 cfOnly）</span></span>
+                </label>
+              </div>
+              <div class="cert-block" id="userCertFields" hidden>
+                <div class="panel-subhead"><span>用户端源证书（Full / Strict 需要）</span></div>
+                <div class="form-grid two">
+                  <textarea class="field-textarea pem" id="userCertPem" rows="4" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----&#10;…&#10;-----END CERTIFICATE-----" aria-label="用户端证书 PEM"></textarea>
+                  <textarea class="field-textarea pem" id="userKeyPem" rows="4" spellcheck="false" placeholder="-----BEGIN PRIVATE KEY-----&#10;…&#10;-----END PRIVATE KEY-----" aria-label="用户端私钥 PEM"></textarea>
+                </div>
+                <p class="hint muted small">留空 = 沿用服务器已有证书（CF 模式下为自签，<code>/etc/ssl/blog/origin.pem</code>；或你已上传过的）。Strict 建议粘贴 Cloudflare Origin CA 证书。</p>
+              </div>
+              <div class="divider"></div>
+              <div class="switch-row">
+                <label class="switch" for="adminOriginToggle">
+                  <input type="checkbox" id="adminOriginToggle" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span class="switch-label">管理端使用独立回源配置 <span class="muted">（独立 CDN / 端口 / 证书 / 防护）</span></span>
+                </label>
+              </div>
+              <div class="domain-advanced" id="adminOriginFields" hidden>
+                <div class="form-grid four">
+                  <label class="field">
+                    <span class="field-label">管理端 CDN</span>
+                    <select class="field-input" id="adminCdnSelect">
+                      <option value="cloudflare">Cloudflare</option>
+                      <option value="custom">第三方 CDN</option>
+                      <option value="none">无（直连）</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span class="field-label">加密规则</span>
+                    <select class="field-input" id="adminSslModeSelect">
+                      <option value="flexible">Flexible</option>
+                      <option value="full">Full</option>
+                      <option value="strict">Full (Strict)</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span class="field-label">回源 HTTP 端口</span>
+                    <input class="field-input mono port-input" id="adminCfHttpPortInput" type="number" min="1" max="65535" value="8081" inputmode="numeric" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">回源 HTTPS 端口</span>
+                    <input class="field-input mono port-input" id="adminCfHttpsPortInput" type="number" min="1" max="65535" value="8443" inputmode="numeric" />
+                  </label>
+                </div>
+                <div class="form-grid two">
+                  <label class="field">
+                    <span class="field-label">真实 IP 头</span>
+                    <select class="field-input" id="adminRealIpHeaderSelect">
+                      <option value="cf-connecting-ip">CF-Connecting-IP</option>
+                      <option value="x-forwarded-for">X-Forwarded-For</option>
+                      <option value="x-real-ip">X-Real-IP</option>
+                      <option value="true-client-ip">True-Client-IP</option>
+                    </select>
+                  </label>
+                  <div class="field">
+                    <span class="field-label">防护</span>
+                    <label class="switch" for="adminCfOnlyToggle" style="margin-top:10px">
+                      <input type="checkbox" id="adminCfOnlyToggle" />
+                      <span class="switch-track"><span class="switch-thumb"></span></span>
+                      <span class="switch-label">仅允许 CF 节点回源</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="cert-block" id="adminCertFields" hidden>
+                  <div class="panel-subhead"><span>管理端源证书（管理端 Full / Strict 需要）</span></div>
+                  <div class="form-grid two">
+                    <textarea class="field-textarea pem" id="adminCertPem" rows="4" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----&#10;…&#10;-----END CERTIFICATE-----" aria-label="管理端证书 PEM"></textarea>
+                    <textarea class="field-textarea pem" id="adminKeyPem" rows="4" spellcheck="false" placeholder="-----BEGIN PRIVATE KEY-----&#10;…&#10;-----END PRIVATE KEY-----" aria-label="管理端私钥 PEM"></textarea>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <ul class="domain-warnings" id="domainWarnings" hidden></ul>
+            <p class="apply-result" id="domainApplyResult" role="status"></p>
+            <pre class="nginx-preview" id="nginxPreview" hidden></pre>
+            <div class="settings-actions wrap">
+              <button class="btn btn-text" type="button" id="domainPreviewBtn">预览 Nginx 配置</button>
+              <button class="btn btn-outlined" type="button" id="domainSaveBtn">保存配置</button>
+              <button class="btn btn-filled" type="button" id="domainApplyBtn">应用更改 · 重载 Nginx</button>
+            </div>
+          </form>
+
+          <!-- ── 修改密码 ── -->
           <form class="card panel settings-card" id="passwordForm">
             <div class="panel-head"><h2>修改密码</h2></div>
             <label class="field"><span class="field-label">当前密码</span><input class="field-input" name="current" type="password" autocomplete="current-password" required /></label>
             <label class="field"><span class="field-label">新密码（至少 8 位）</span><input class="field-input" name="next" type="password" autocomplete="new-password" required minlength="8" /></label>
             <label class="field"><span class="field-label">确认新密码</span><input class="field-input" name="confirm" type="password" autocomplete="new-password" required minlength="8" /></label>
-            <button class="btn btn-filled" type="submit">更新密码</button>
+            <div class="settings-actions"><button class="btn btn-filled" type="submit">更新密码</button></div>
           </form>
 
+          <!-- ── 关于 ── -->
           <div class="card panel settings-card">
-            <div class="panel-head"><h2>站点信息</h2></div>
+            <div class="panel-head"><h2>关于</h2></div>
             <ul class="about-list">
               <li><span>站点名称</span><span data-site-name>博客</span></li>
-              <li><span>后端</span>Rust · axum 0.8 · tokio</li>
-              <li><span>数据库</span>SQLite（WAL 模式，单文件）</li>
+              <li><span>后端</span>Rust · axum · tokio · SQLite(WAL)</li>
+              <li><span>内容</span>AES-256-GCM 密文存储 · FTS5 全文索引</li>
               <li><span>前端</span>原生 HTML/CSS/JS · Material You (M3)</li>
-              <li><span>版本</span>v0.1.0</li>
+              <li><span>版本</span>v0.2.0</li>
             </ul>
             <div class="panel-head" style="margin-top:18px"><h2>会话</h2></div>
             <p class="muted small" style="margin:0 0 12px">退出后需重新输入密码。修改密码会吊销其它设备的会话。</p>
@@ -232,6 +478,118 @@
     </main>
   </div>
 
+
+  <!-- ══════════ 首次设置向导 ══════════ -->
+  <div class="wizard-overlay" id="setupWizard" role="dialog" aria-modal="true" aria-labelledby="wizardTitle" hidden>
+    <div class="wizard-card">
+      <div class="wizard-head">
+        <div class="wizard-brand">
+          <svg viewBox="0 0 100 100" width="52" height="52" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#0B57D0"/><path d="M32 64V38l18 24V38" stroke="#fff" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="71" cy="52" r="6" fill="#D3E3FD"/></svg>
+          <div>
+            <p class="wizard-eyebrow">首次设置向导</p>
+            <h2 id="wizardTitle">欢迎！先花一分钟配置好</h2>
+          </div>
+        </div>
+        <button class="icon-btn" id="wizardSkipBtn" aria-label="暂时跳过（下次登录仍会提示）">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <ol class="wizard-dots" id="wizardDots" aria-hidden="true">
+        <li data-dot="1" class="active"><span>站点</span></li>
+        <li data-dot="2"><span>主题色</span></li>
+        <li data-dot="3"><span>存储</span></li>
+        <li data-dot="4"><span>完成</span></li>
+      </ol>
+
+      <div class="wizard-body">
+        <!-- Step 1：站点名 -->
+        <fieldset class="wizard-step active" data-step="1">
+          <h3>站点名称</h3>
+          <p class="muted">博客叫什么？显示在浏览器标题栏、页眉与页脚，之后随时可以在「设置」里改。</p>
+          <label class="field">
+            <span class="field-label">站点名称</span>
+            <input class="field-input wiz-name-input" id="wizSiteName" maxlength="80" placeholder="我的博客" autocomplete="off" />
+          </label>
+          <p class="wizard-tip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>部署时的 <code>SITE_NAME</code> 环境变量只是默认值，以这里为准。</p>
+        </fieldset>
+
+        <!-- Step 2：主题色 -->
+        <fieldset class="wizard-step" data-step="2">
+          <h3>主题主色</h3>
+          <p class="muted">选择一个主色，亮 / 暗两套 M3 令牌、容器色与投影色都会自动推导。前台后台同步生效。</p>
+          <div class="accent-swatches wiz-swatches" id="wizAccentSwatches" role="radiogroup" aria-label="预设主题色"></div>
+          <div class="accent-custom-row">
+            <input type="color" id="wizAccentCustom" value="#0b57d0" aria-label="自定义主题色" />
+            <input class="field-input accent-hex mono" id="wizAccentHex" value="#0B57D0" spellcheck="false" maxlength="7" pattern="#[0-9a-fA-F]{6}" aria-label="主题色 hex 值" />
+            <span class="accent-live" aria-hidden="true"><button type="button" class="btn btn-filled accent-live-btn">Aa</button><span class="chip accent-live-chip">预览</span></span>
+          </div>
+        </fieldset>
+
+        <!-- Step 3：存储 -->
+        <fieldset class="wizard-step" data-step="3">
+          <h3>图片与正文存到哪</h3>
+          <p class="muted">所有内容都以 AES-256-GCM 密文写入；这里决定密文落地在哪。</p>
+          <div class="storage-options" role="radiogroup" aria-label="存储模式">
+            <label class="storage-option" data-mode="disk">
+              <input type="radio" name="wizStorageMode" value="disk" checked />
+              <span class="storage-option-body">
+                <span class="storage-option-title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="6" rx="2"/><rect x="2.5" y="13" width="19" height="6" rx="2"/><path d="M6.5 8h.01M6.5 16h.01"/></svg>服务器本地磁盘</span>
+                <small>密文存 <code>/var/lib/blog/uploads/</code>，读取快，推荐大多数场景。</small>
+              </span>
+            </label>
+            <label class="storage-option" data-mode="telegram">
+              <input type="radio" name="wizStorageMode" value="telegram" />
+              <span class="storage-option-body">
+                <span class="storage-option-title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>Telegram Bot（加密）</span>
+                <small>密文发到频道 / 群 / 私聊；服务器留密文缓存，读取等同磁盘速度。</small>
+              </span>
+            </label>
+          </div>
+          <div class="storage-telegram" id="wizTgFields" hidden>
+            <label class="field">
+              <span class="field-label">Bot Token</span>
+              <input class="field-input mono" id="wizTgToken" type="password" placeholder="123456789:AA-…" autocomplete="off" spellcheck="false" />
+            </label>
+            <label class="field">
+              <span class="field-label">Chat ID（频道 @name / 群组 / 私聊）</span>
+              <input class="field-input mono" id="wizTgChat" placeholder="@myblog_images 或 -100…" autocomplete="off" spellcheck="false" />
+            </label>
+            <div class="storage-tg-actions">
+              <button class="btn btn-outlined" type="button" id="wizTgTestBtn">测试连接</button>
+              <span class="small" id="wizTgTestResult" role="status"></span>
+            </div>
+            <p class="hint muted small">频道把 bot 设为管理员即可；私聊需先给 bot 发 <code>/start</code>。密钥固定驻留服务器，TG 中只有密文。</p>
+          </div>
+        </fieldset>
+
+        <!-- Step 4：完成 -->
+        <fieldset class="wizard-step" data-step="4">
+          <div class="wizard-done-icon">
+            <svg viewBox="0 0 96 96" width="88" height="88" aria-hidden="true"><circle cx="48" cy="48" r="44" fill="var(--md-primary-container)"/><path d="M30 50.5l13 13L66.5 37" fill="none" stroke="var(--md-primary)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <h3>一切就绪</h3>
+          <p class="muted">确认无误后进入后台。随时可以在「设置」里调整这些选项。</p>
+          <ul class="wizard-summary">
+            <li><span>站点名称</span><strong id="wizSummaryName">我的博客</strong></li>
+            <li><span>主题主色</span><strong><span class="dot" id="wizSummaryDot"></span><code id="wizSummaryHex">#0B57D0</code></strong></li>
+            <li><span>存储</span><strong id="wizSummaryStorage">服务器本地磁盘</strong></li>
+          </ul>
+          <p class="wizard-tip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>管理端域名绑定与 CDN 小黄云在 <strong>设置 → 域名与 CDN</strong> 里配置。</p>
+        </fieldset>
+      </div>
+
+      <div class="wizard-foot">
+        <button class="btn btn-text" id="wizardBackBtn" type="button">返回</button>
+        <div class="wizard-foot-right">
+          <button class="btn btn-text" id="wizardSkipFootBtn" type="button">稍后再说</button>
+          <button class="btn btn-filled btn-lg" id="wizardNextBtn" type="button">下一步</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="./assets/admin.js"></script>
+
 </body>
 </html>

@@ -1,6 +1,6 @@
 //! 数据库连接池初始化、迁移、seed、密码哈希与 meta 存取。
 
-use crate::{config::Config, error::AppError, markdown::render_markdown};
+use crate::{config::Config, crypto, error::AppError};
 use argon2::{
     password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
     Argon2,
@@ -101,7 +101,7 @@ pub async fn ensure_admin_password(pool: &SqlitePool, cfg: &Config) -> DbResult<
 }
 
 /// 首次启动且没有任何文章时，写入两篇示例文章（Published）。
-pub async fn seed_demo_content(pool: &SqlitePool) -> DbResult<()> {
+pub async fn seed_demo_content(pool: &SqlitePool, master_key: &[u8; crypto::KEY_LEN]) -> DbResult<()> {
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts")
         .fetch_one(pool)
         .await?;
@@ -154,6 +154,7 @@ ps -o rss= -p $(pgrep blog-backend)
 
     insert_seed_post(
         pool,
+        master_key,
         "welcome",
         "欢迎",
         "首次启动时自动写入的示例文章。",
@@ -164,6 +165,7 @@ ps -o rss= -p $(pgrep blog-backend)
 
     insert_seed_post(
         pool,
+        master_key,
         "get-started",
         "使用指南",
         "部署、HTTPS、管理员面板说明。",
@@ -176,25 +178,27 @@ ps -o rss= -p $(pgrep blog-backend)
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn insert_seed_post(
     pool: &SqlitePool,
+    master_key: &[u8; crypto::KEY_LEN],
     slug: &str,
     title: &str,
     excerpt: &str,
     content_md: &str,
     tags: &[&str],
 ) -> DbResult<()> {
-    let content_html = render_markdown(content_md);
+    let key = crypto::derive_key(master_key, b"blog-post-v1");
+    let cipher = crypto::encrypt_str(&key, content_md)?;
     let mut tx = pool.begin().await?;
     sqlx::query(
-        "INSERT INTO posts (slug, title, excerpt, content_md, content_html, published, published_at)
-         VALUES (?, ?, ?, ?, ?, 1, datetime('now'))",
+        "INSERT INTO posts (slug, title, excerpt, content_cipher, published, published_at)
+         VALUES (?, ?, ?, ?, 1, datetime('now'))",
     )
     .bind(slug)
     .bind(title)
     .bind(excerpt)
-    .bind(content_md)
-    .bind(&content_html)
+    .bind(&cipher)
     .execute(&mut *tx)
     .await?;
 
@@ -220,6 +224,8 @@ async fn insert_seed_post(
     }
 
     tx.commit().await?;
+    // FTS 索引（提交后，幂等）
+    fts_insert_row(pool, post_id, title, excerpt, content_md).await;
     Ok(())
 }
 
@@ -280,4 +286,129 @@ pub async fn tags_of_many(
         map.entry(post_id).or_default().push(name);
     }
     Ok(map)
+}
+
+// ---------- 正文密文 / FTS5 全文搜索 ----------
+
+pub fn post_key(master: &[u8; crypto::KEY_LEN]) -> [u8; crypto::KEY_LEN] {
+    crypto::derive_key(master, b"blog-post-v1")
+}
+
+/// 创建 FTS 虚表；SQLite 不支持 FTS5 时返回 false（不致命，搜索退化）。
+pub async fn ensure_fts(pool: &SqlitePool) -> bool {
+    let ok = sqlx::query("CREATE VIRTUAL TABLE IF NOT EXISTS posts_fts USING fts5(post_id UNINDEXED, title, excerpt, body)")
+        .execute(pool)
+        .await
+        .is_ok();
+    if !ok {
+        tracing::warn!("SQLite 未启用 FTS5：全文搜索退化为标题/摘要 LIKE 匹配");
+    }
+    ok
+}
+
+/// 把用户输入转成安全的 FTS MATCH 表达式（逐 token 加引号，AND 连接）。
+pub fn fts_match_query(q: &str) -> String {
+    q.split_whitespace()
+        .filter(|t| !t.is_empty())
+        .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+async fn fts_insert_row(pool: &SqlitePool, post_id: i64, title: &str, excerpt: &str, body: &str) {
+    let _ = sqlx::query("DELETE FROM posts_fts WHERE post_id = ?")
+        .bind(post_id)
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("INSERT INTO posts_fts (post_id, title, excerpt, body) VALUES (?, ?, ?, ?)")
+        .bind(post_id)
+        .bind(title)
+        .bind(excerpt)
+        .bind(body)
+        .execute(pool)
+        .await;
+}
+
+pub async fn fts_upsert(pool: &SqlitePool, enabled: bool, post_id: i64, title: &str, excerpt: &str, body: &str) {
+    if !enabled { return; }
+    fts_insert_row(pool, post_id, title, excerpt, body).await;
+}
+
+pub async fn fts_delete(pool: &SqlitePool, enabled: bool, post_id: i64) {
+    if !enabled { return; }
+    let _ = sqlx::query("DELETE FROM posts_fts WHERE post_id = ?")
+        .bind(post_id)
+        .execute(pool)
+        .await;
+}
+
+/// 全文搜索，返回命中的 post id 列表（调用方再叠加 published/tag/分页条件）。
+/// 单次最多返回 5001 条：超过即提示调用方退化到 LIKE（避免巨量 IN 占位符与内存）。
+pub async fn fts_search(pool: &SqlitePool, enabled: bool, q: &str) -> Vec<i64> {
+    if !enabled { return Vec::new(); }
+    let match_q = fts_match_query(q);
+    if match_q.is_empty() { return Vec::new(); }
+    sqlx::query_scalar("SELECT post_id FROM posts_fts WHERE posts_fts MATCH ? LIMIT 5001")
+        .bind(&match_q)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default()
+}
+
+/// 全量重建 FTS 索引（正文从密文解密后分词）。
+pub async fn rebuild_fts(pool: &SqlitePool, enabled: bool, master_key: &[u8; crypto::KEY_LEN]) -> DbResult<()> {
+    if !enabled { return Ok(()); }
+    let key = post_key(master_key);
+    if sqlx::query("DELETE FROM posts_fts").execute(pool).await.is_err() {
+        return Ok(()); // FTS 不可用
+    }
+    let rows: Vec<(i64, String, String, Option<Vec<u8>>)> =
+        sqlx::query_as("SELECT id, title, excerpt, content_cipher FROM posts")
+            .fetch_all(pool)
+            .await?;
+    for (id, title, excerpt, cipher) in rows {
+        let body = match cipher {
+            Some(bytes) => crypto::decrypt_str(&key, &bytes).unwrap_or_default(),
+            None => String::new(),
+        };
+        fts_insert_row(pool, id, &title, &excerpt, &body).await;
+    }
+    Ok(())
+}
+
+/// 老库迁移：明文 content_md/content_html → AES-256-GCM 密文 BLOB，然后清空并删除明文列。
+/// 幂等：列已不存在时直接返回。
+pub async fn migrate_legacy_plaintext(pool: &SqlitePool, master_key: &[u8; crypto::KEY_LEN]) -> DbResult<()> {
+    // 明文列还在吗？
+    let probe = sqlx::query("SELECT content_md, content_html FROM posts LIMIT 1").fetch_optional(pool).await;
+    if probe.is_err() {
+        return Ok(()); // 已迁移（列已删除）
+    }
+    let key = post_key(master_key);
+    let rows: Vec<(i64, String, String)> =
+        sqlx::query_as("SELECT id, content_md, content_html FROM posts WHERE content_cipher IS NULL")
+            .fetch_all(pool)
+            .await?;
+    let mut migrated = 0usize;
+    for (id, md, html) in rows {
+        let body = if md.trim().is_empty() { html } else { md };
+        let cipher = crypto::encrypt_str(&key, &body)?;
+        sqlx::query("UPDATE posts SET content_cipher = ? WHERE id = ?")
+            .bind(&cipher)
+            .bind(id)
+            .execute(pool)
+            .await?;
+        migrated += 1;
+    }
+    if migrated > 0 {
+        tracing::info!("已加密迁移 {migrated} 篇旧文章的正文");
+    }
+    let _ = sqlx::query("UPDATE posts SET content_md = '', content_html = ''").execute(pool).await;
+    // 删除列（best-effort：SQLite < 3.35 保留空列也无害）
+    for col in ["content_md", "content_html"] {
+        if let Err(e) = sqlx::query(&format!("ALTER TABLE posts DROP COLUMN {col}")).execute(pool).await {
+            tracing::warn!("删除列 {col} 失败（SQLite 版本过旧？）：{e}");
+        }
+    }
+    Ok(())
 }

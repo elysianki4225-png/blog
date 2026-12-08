@@ -17,6 +17,8 @@
       } catch (e) {}
     })();
   </script>
+  <script src="../shared/accent.js"></script>
+  <script>try { window.BlogAccent && BlogAccent.applyCached(); } catch (e) {}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Serif:opsz,wght@8..144,500;8..144,600;8..144,700&family=Roboto+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" />
@@ -101,16 +103,6 @@
         <input id="searchInput" type="search" placeholder="搜索标题、摘要、正文……" autocomplete="off" aria-label="搜索文章" />
         <kbd>/</kbd>
       </form>
-
-      <section class="hero glass-strong">
-        <span class="hero-eyebrow">自托管 · Rust + SQLite</span>
-        <h1 data-site-name>博客</h1>
-        <p data-site-tagline>Markdown 写作、标签、搜索</p>
-        <div class="hero-stats">
-          <div class="stat"><b id="statPosts">…</b><span>文章</span></div>
-          <div class="stat"><b id="statTags">…</b><span>标签</span></div>
-        </div>
-      </section>
 
       <div class="toolbar">
         <h2>全部文章</h2>

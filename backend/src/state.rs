@@ -12,6 +12,8 @@ pub struct AppState {
     /// 登录失败限流（全局简易固定窗口：5 分钟最多 30 次失败尝试）。
     /// 单实例进程，用 std::sync::Mutex 足够。
     pub login_limiter: Arc<Mutex<LoginLimiter>>,
+    /// 内容加密主密钥（AES-256-GCM，派生 post/media 子密钥）。仅内存驻留。
+    pub content_key: [u8; crate::crypto::KEY_LEN],
 }
 
 #[derive(Default)]

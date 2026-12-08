@@ -1,14 +1,16 @@
 //! 管理端 API：登录/会话、文章 CRUD、Markdown 预览、统计、修改密码。
 
 use crate::{
-    db,
+    crypto, db,
     error::AppError,
     markdown::render_markdown,
-    models::{AdminStats, LoginInput, PasswordInput, PostInput, PreviewInput},
+    models::{AdminListParams, AdminStats, LoginInput, PasswordInput, PostInput, PreviewInput},
+    settings,
     state::AppState,
+    storage,
 };
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, StatusCode},
     response::IntoResponse,
     Json,
@@ -18,7 +20,7 @@ use serde_json::json;
 use super::auth::{clear_session_cookie, session_cookie, AdminSession};
 use super::common::{rows_to_summaries, PostRow};
 
-const COLS: &str = "p.id, p.slug, p.title, p.excerpt, p.content_md, p.content_html, p.published, p.view_count, p.created_at, p.updated_at, p.published_at";
+const COLS: &str = "p.id, p.slug, p.title, p.excerpt, p.published, p.view_count, p.created_at, p.updated_at, p.published_at";
 
 // ---------- 会话 ----------
 
@@ -92,24 +94,77 @@ pub async fn logout(
     ))
 }
 
-/// GET /api/admin/me
-pub async fn me(_session: AdminSession) -> impl IntoResponse {
-    Json(json!({ "ok": true }))
+/// GET /api/admin/me —— 会话 + 站点设置摘要（前端向导/主题色引导用）
+pub async fn me(
+    State(state): State<AppState>,
+    _session: AdminSession,
+) -> Result<impl IntoResponse, AppError> {
+    let s = settings::load(&state.pool, &state.cfg).await?;
+    Ok(Json(json!({
+        "ok": true,
+        "site_name": s.site_name,
+        "accent": s.accent,
+        "storage_mode": s.storage_mode,
+        "setup_completed": s.setup_completed,
+    })))
 }
 
 // ---------- 文章 CRUD ----------
 
-/// GET /api/admin/posts —— 含草稿，按最近更新倒序
+/// GET /api/admin/posts?q=&page=&per_page= —— 服务端分页 + 搜索（含草稿）
 pub async fn list_all_posts(
     State(state): State<AppState>,
     _session: AdminSession,
+    Query(params): Query<AdminListParams>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let sql = format!("SELECT {COLS} FROM posts p ORDER BY p.updated_at DESC, p.id DESC");
-    let rows = sqlx::query_as::<_, PostRow>(&sql)
-        .fetch_all(&state.pool)
-        .await?;
+    let page = params.page.unwrap_or(1).clamp(1, 100_000);
+    let per_page = params.per_page.unwrap_or(20).clamp(1, 100);
+    let offset = (page - 1) * per_page;
+    let keyword = params.q.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+
+    // 过滤条件：FTS 命中优先；正文已加密，非 FTS 时退化为标题/摘要 LIKE
+    let mut wheres: Vec<String> = Vec::new();
+    let mut binds: Vec<String> = Vec::new();
+    let mut id_binds: Vec<i64> = Vec::new();
+    match params.status.as_deref().map(str::trim) {
+        Some("published") => wheres.push("p.published = 1".to_string()),
+        Some("draft") => wheres.push("p.published = 0".to_string()),
+        _ => {}
+    }
+    if let Some(text) = &keyword {
+        let fts_ids = db::fts_search(&state.pool, state.cfg.fts_enabled, text).await;
+        if state.cfg.fts_enabled && fts_ids.len() <= 5000 {
+            if fts_ids.is_empty() {
+                wheres.push("0 = 1".to_string());
+            } else {
+                let placeholders = fts_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+                wheres.push(format!("p.id IN ({placeholders})"));
+                id_binds = fts_ids;
+            }
+        } else {
+            wheres.push("(p.title LIKE '%' || ? || '%' OR p.excerpt LIKE '%' || ? || '%')".to_string());
+            binds.push(text.clone());
+            binds.push(text.clone());
+        }
+    }
+    let where_sql = if wheres.is_empty() { "1 = 1".to_string() } else { wheres.join(" AND ") };
+
+    let count_sql = format!("SELECT COUNT(*) FROM posts p WHERE {where_sql}");
+    let mut q = sqlx::query_scalar::<_, i64>(&count_sql);
+    for b in &binds { q = q.bind(b); }
+    for id in &id_binds { q = q.bind(id); }
+    let total: i64 = q.fetch_one(&state.pool).await?;
+
+    let list_sql = format!(
+        "SELECT {COLS} FROM posts p WHERE {where_sql} ORDER BY p.updated_at DESC, p.id DESC LIMIT ? OFFSET ?"
+    );
+    let mut q = sqlx::query_as::<_, PostRow>(&list_sql);
+    for b in &binds { q = q.bind(b); }
+    for id in &id_binds { q = q.bind(id); }
+    let rows = q.bind(per_page).bind(offset).fetch_all(&state.pool).await?;
     let posts = rows_to_summaries(&state.pool, rows).await?;
-    Ok(Json(json!({ "posts": posts })))
+
+    Ok(Json(json!({ "posts": posts, "total": total, "page": page, "per_page": per_page })))
 }
 
 /// POST /api/admin/posts
@@ -124,18 +179,18 @@ pub async fn create_post(
     }
     let slug = resolve_slug(input.slug.as_deref(), &title)?;
     let tags = normalize_tags(input.tags);
-    let html = render_markdown(&input.content_md);
+    let post_key = db::post_key(&state.content_key);
+    let cipher = crypto::encrypt_str(&post_key, &input.content_md)?;
 
     let mut tx = state.pool.begin().await?;
     let result = sqlx::query(
-        "INSERT INTO posts (slug, title, excerpt, content_md, content_html, published, published_at)
-         VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? THEN datetime('now') ELSE NULL END)",
+        "INSERT INTO posts (slug, title, excerpt, content_cipher, published, published_at)
+         VALUES (?, ?, ?, ?, ?, CASE WHEN ? THEN datetime('now') ELSE NULL END)",
     )
     .bind(&slug)
     .bind(&title)
     .bind(input.excerpt.trim())
-    .bind(&input.content_md)
-    .bind(&html)
+    .bind(&cipher)
     .bind(input.published as i64)
     .bind(input.published as i64)
     .execute(&mut *tx)
@@ -145,6 +200,8 @@ pub async fn create_post(
     let post_id = result.last_insert_rowid();
     sync_tags(&mut tx, post_id, &tags).await?;
     tx.commit().await?;
+    db::fts_upsert(&state.pool, state.cfg.fts_enabled, post_id, &title, input.excerpt.trim(), &input.content_md).await;
+    spawn_post_mirror(&state, post_id, slug.clone(), cipher);
 
     Ok((
         StatusCode::CREATED,
@@ -176,13 +233,14 @@ pub async fn update_post(
         None => old_slug,
     };
     let tags = normalize_tags(input.tags);
-    let html = render_markdown(&input.content_md);
+    let post_key = db::post_key(&state.content_key);
+    let cipher = crypto::encrypt_str(&post_key, &input.content_md)?;
     let publish_now = input.published && old_published == 0;
 
     let mut tx = state.pool.begin().await?;
     sqlx::query(
         "UPDATE posts SET
-            slug = ?, title = ?, excerpt = ?, content_md = ?, content_html = ?,
+            slug = ?, title = ?, excerpt = ?, content_cipher = ?,
             published = ?, updated_at = datetime('now'),
             published_at = CASE WHEN ? THEN datetime('now') ELSE published_at END
          WHERE id = ?",
@@ -190,8 +248,7 @@ pub async fn update_post(
     .bind(&slug)
     .bind(&title)
     .bind(input.excerpt.trim())
-    .bind(&input.content_md)
-    .bind(&html)
+    .bind(&cipher)
     .bind(input.published as i64)
     .bind(publish_now as i64)
     .bind(id)
@@ -205,6 +262,8 @@ pub async fn update_post(
         .await?;
     sync_tags(&mut tx, id, &tags).await?;
     tx.commit().await?;
+    db::fts_upsert(&state.pool, state.cfg.fts_enabled, id, &title, input.excerpt.trim(), &input.content_md).await;
+    spawn_post_mirror(&state, id, slug.clone(), cipher);
 
     Ok(Json(json!({ "ok": true, "slug": slug })))
 }
@@ -215,6 +274,11 @@ pub async fn delete_post(
     _session: AdminSession,
     Path(id): Path<i64>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let tg_message_id: Option<i64> = sqlx::query_scalar("SELECT tg_message_id FROM posts WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?
+        .flatten();
     let result = sqlx::query("DELETE FROM posts WHERE id = ?")
         .bind(id)
         .execute(&state.pool)
@@ -222,7 +286,27 @@ pub async fn delete_post(
     if result.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+    db::fts_delete(&state.pool, state.cfg.fts_enabled, id).await;
+    let pool = state.pool.clone();
+    let cfg = state.cfg.clone();
+    tokio::spawn(async move {
+        storage::delete_post_from_telegram(pool, cfg, tg_message_id).await;
+    });
     Ok(Json(json!({ "ok": true })))
+}
+
+/// 共享：把正文密文异步镜像到 Telegram（best-effort）。
+fn spawn_post_mirror(state: &AppState, post_id: i64, slug: String, cipher: Vec<u8>) {
+    let pool = state.pool.clone();
+    let cfg = state.cfg.clone();
+    tokio::spawn(async move {
+        let updated: String = sqlx::query_scalar("SELECT updated_at FROM posts WHERE id = ?")
+            .bind(post_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap_or_else(|_| "unknown".to_string());
+        storage::mirror_post_to_telegram(pool, cfg, post_id, slug, updated, cipher).await;
+    });
 }
 
 /// POST /api/admin/preview
@@ -340,13 +424,29 @@ pub async fn get_post_admin(
         .await?;
     let row = row.ok_or(AppError::NotFound)?;
     let tags = db::tags_of(&state.pool, row.id).await?;
-    let (content_md, content_html) = (row.content_md.clone(), row.content_html.clone());
+    let content_md = read_post_body(&state, row.id).await;
+    let content_html = render_markdown(&content_md);
     let summary = row.into_summary(tags);
     Ok(Json(crate::models::PostFull {
         summary,
         content_md,
         content_html,
     }))
+}
+
+/// 解密一篇正文；缺失/损坏时返回空串（编辑器可重新填写）。
+async fn read_post_body(state: &AppState, post_id: i64) -> String {
+    let cipher: Option<Vec<u8>> = sqlx::query_scalar("SELECT content_cipher FROM posts WHERE id = ?")
+        .bind(post_id)
+        .fetch_optional(&state.pool)
+        .await
+        .ok()
+        .flatten()
+        .flatten();
+    match cipher {
+        Some(bytes) => crypto::decrypt_str(&db::post_key(&state.content_key), &bytes).unwrap_or_else(|_| String::new()),
+        None => String::new(),
+    }
 }
 
 // ---------- 内部辅助 ----------

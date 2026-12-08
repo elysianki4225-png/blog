@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# =============================================================================
+# blog-domain-apply —— 博客管理面板「应用域名更改」的特权助手（root 执行）
+#
+# 安全模型：
+#   - 唯一入口：管理面板后端以低权限用户调用 `sudo -n /usr/local/bin/blog-domain-apply <request.json>`
+#   - sudoers 只放行这一条命令 + 这一个参数路径
+#   - 本脚本不信任请求内容：所有关键项重新校验，任何失败都整体回滚
+#
+# 流程：解析请求 → 校验证书（存在/未过期/私钥匹配/SAN 覆盖域名）→ 备份现有配置
+#      → 原子写入 → nginx -t → reload；任一步失败恢复备份并 reload，回报 domain-result.json
+# =============================================================================
+
+set -euo pipefail
+
+STATE_DIR="${DOMAIN_DIR:-/var/lib/blog}"
+NGINX_SITE="/etc/nginx/sites-available/blog"
+NGINX_LINK="/etc/nginx/sites-enabled/blog"
+CERT_DIR="${STATE_DIR}/certs"
+RESULT="${STATE_DIR}/domain-result.json"
+REQUEST="${1:-}"
+
+log() { printf '[blog-domain-apply] %s\n' "$*" >&2; }
+die_rollback() {  # die_rollback "错误信息"
+  trap - ERR  # 避免 ERR 递归
+  local msg="$1"
+  if [[ -n "${BACKUP:-}" && -f "$BACKUP" ]]; then
+    cp -a "$BACKUP" "$NGINX_SITE"
+    nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
+    log "已回滚到 ${BACKUP}"
+  fi
+  write_result false "$msg"
+  exit 1
+}
+
+write_result() {  # write_result true|false [error]
+  local ok="$1" err="${2:-}"
+  python3 - "$RESULT" "$ok" "$err" "${REQ_ID:-unknown}" "${REQ_USER_URL:-}" "${REQ_ADMIN_URL:-}" <<'PY'
+import json, sys, time
+path, ok, err, rid, user_url, admin_url = sys.argv[1:7]
+payload = {
+    "ok": ok == "true",
+    "id": rid,
+    "appliedAt": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()),
+    "urls": {},
+}
+if user_url:
+    payload["urls"]["userUrl"] = user_url
+if admin_url:
+    payload["urls"]["adminUrl"] = admin_url
+if ok != "true":
+    payload["error"] = err
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(payload, f, ensure_ascii=False, indent=2)
+PY
+}
+
+# ---------- 0. 参数与请求文件 ----------
+[[ $EUID -eq 0 ]] || { log "必须以 root 运行"; exit 2; }
+[[ -n "$REQUEST" && -f "$REQUEST" ]] || { log "请求文件不存在：${REQUEST:-未给出}"; exit 2; }
+case "$REQUEST" in "$STATE_DIR"/*) ;; *) log "请求文件必须位于 ${STATE_DIR}"; exit 2 ;; esac
+
+python3 - "$REQUEST" > /tmp/blog-domain-apply.env <<'PY'
+import json, sys
+req = json.load(open(sys.argv[1], encoding="utf-8"))
+def s(v): return "" if v is None else str(v).replace("\n", " ").replace("\r", " ")
+def q(v):  # 单引号包裹 + 内部转义，杜绝 shell 注入/分词
+    return "'" + str(v).replace("'", "'\\''") + "'"
+settings = req.get("settings") or {}
+hosts = req.get("hosts") or {}
+out = {
+    "REQ_ID": s(req.get("id")) or "unknown",
+    "REQ_NGINX": "",  # nginx 文本走单独文件，避免 shell 转义地狱
+    "REQ_USER_HOST": s(hosts.get("user")),
+    "REQ_ADMIN_HOST": s(hosts.get("admin")),
+    "REQ_CDN": s(settings.get("cdn")),
+    "REQ_SSL": s(settings.get("sslMode")),
+    "REQ_HTTP_PORT": s(settings.get("cfHttpPort")) or "80",
+    "REQ_HTTPS_PORT": s(settings.get("cfHttpsPort")) or "443",
+    "REQ_ADMIN_CDN": "",
+    "REQ_ADMIN_SSL": "",
+    "REQ_ADMIN_HTTP_PORT": "80",
+    "REQ_ADMIN_HTTPS_PORT": "443",
+    "REQ_STAGED": ",".join(req.get("staged") or []),
+    "REQ_NGINX_LEN": str(len(req.get("nginx") or "")),
+}
+admin = settings.get("adminOrigin") or {}
+if admin:
+    out["REQ_ADMIN_CDN"] = s(admin.get("cdn"))
+    out["REQ_ADMIN_SSL"] = s(admin.get("sslMode"))
+    out["REQ_ADMIN_HTTP_PORT"] = s(admin.get("cfHttpPort")) or "80"
+    out["REQ_ADMIN_HTTPS_PORT"] = s(admin.get("cfHttpsPort")) or "443"
+for k, v in out.items():
+    if k != "REQ_NGINX":
+        print(f"{k}={q(v)}")
+PY
+# shellcheck source=/dev/null
+. /tmp/blog-domain-apply.env
+trap 'rm -f /tmp/blog-domain-apply.env' EXIT
+REQ_NGINX_FILE="$(mktemp /tmp/blog-nginx.XXXXXX)"
+trap 'rm -f /tmp/blog-domain-apply.env "${REQ_NGINX_FILE:-}"' EXIT
+
+python3 - "$REQUEST" "$REQ_NGINX_FILE" <<'PY'
+import json, sys
+req = json.load(open(sys.argv[1], encoding="utf-8"))
+nginx = req.get("nginx") or ""
+if "server_name" not in nginx or "proxy_pass" not in nginx:
+    raise SystemExit("nginx 配置内容异常（缺少 server_name / proxy_pass）")
+open(sys.argv[2], "w", encoding="utf-8").write(nginx)
+PY
+
+log "应用域名配置 id=${REQ_ID} user=${REQ_USER_HOST} admin=${REQ_ADMIN_HOST:-（共用）} cdn=${REQ_CDN} ssl=${REQ_SSL}"
+
+# 自此之后任何未预期失败：整体回滚 + 落盘失败结果（保证后端总能读到原因）
+BACKUP=""
+trap 'die_rollback "助手内部错误（第 ${LINENO} 行）"' ERR
+
+# ---------- 1. 计算对外 URL（用于回报） ----------
+endpoint_url() {  # endpoint_url <host> <cdn> <ssl> <http_port> <https_port>
+  python3 - "$1" "$2" "$3" "$4" "$5" <<'PY'
+import sys
+host, cdn, ssl, p80, p443 = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
+if cdn == "none" or ssl == "auto":
+    scheme, port = "https", 443
+elif ssl == "flexible":
+    scheme, port = "http", p80
+else:
+    scheme, port = "https", p443
+default = 443 if scheme == "https" else 80
+suffix = "" if port == default else f":{port}"
+print(f"{scheme}://{host}{suffix}/")
+PY
+}
+REQ_USER_URL="$(endpoint_url "$REQ_USER_HOST" "$REQ_CDN" "$REQ_SSL" "$REQ_HTTP_PORT" "$REQ_HTTPS_PORT")"
+if [[ -n "$REQ_ADMIN_HOST" ]]; then
+  a_cdn="${REQ_ADMIN_CDN:-$REQ_CDN}"; a_ssl="${REQ_ADMIN_SSL:-$REQ_SSL}"
+  a_http="${REQ_ADMIN_HTTP_PORT:-$REQ_HTTP_PORT}"; a_https="${REQ_ADMIN_HTTPS_PORT:-$REQ_HTTPS_PORT}"
+  REQ_ADMIN_URL="$(endpoint_url "$REQ_ADMIN_HOST" "$a_cdn" "$a_ssl" "$a_http" "$a_https")"
+else
+  REQ_ADMIN_URL=""
+fi
+
+# ---------- 2. 备份现有配置 ----------
+mkdir -p "$CERT_DIR" "/var/www/certbot"
+chmod 755 "$CERT_DIR"
+BACKUP=""
+if [[ -f "$NGINX_SITE" ]]; then
+  BACKUP="${NGINX_SITE}.bak.$(date +%Y%m%d%H%M%S)"
+  cp -a "$NGINX_SITE" "$BACKUP"
+  log "已备份现有配置到 ${BACKUP}"
+fi
+
+# ---------- 3. 就位暂存证书（0600）并校验 ----------
+mkdir -p "$CERT_DIR"
+check_cert() {  # check_cert <which> <host> <pem> <key>
+  local which="$1" host="$2" pem="$3" key="$4"
+  [[ -f "$pem" && -f "$key" ]] || { log "${which} 证书/私钥缺失：${pem}"; return 1; }
+  openssl x509 -in "$pem" -noout >/dev/null 2>&1 || { log "${which} 证书不是有效 PEM"; return 1; }
+  openssl x509 -in "$pem" -noout -checkend 86400 >/dev/null 2>&1 \
+    || { log "${which} 证书已过期或 24 小时内过期"; return 1; }
+  local cm km
+  cm="$(openssl x509 -in "$pem" -noout -pubkey | openssl md5)"
+  km="$(openssl pkey -in "$key" -pubout 2>/dev/null | openssl md5)"
+  [[ "$cm" == "$km" && -n "$cm" && "$cm" != "MD5(stdin)= d41d8cd98f00b204e9800998ecf8427e" ]] || { log "${which} 私钥与证书不匹配"; return 1; }
+  # SAN 覆盖域名（无 SAN 时退回 CN 匹配）
+  if openssl x509 -in "$pem" -noout -ext subjectAltName 2>/dev/null | grep -q DNS; then
+    openssl x509 -in "$pem" -noout -ext subjectAltName \
+      | grep -qiE "DNS:${host//./\\.}(,|\s|\$)" \
+      || { log "${which} 证书 SAN 未覆盖 ${host}"; return 1; }
+  else
+    local cn
+    cn="$(openssl x509 -in "$pem" -noout -subject | sed -n 's/.*CN *= *//p')"
+    [[ "$cn" == "$host" ]] || { log "${which} 证书 CN（${cn}）与 ${host} 不一致"; return 1; }
+  fi
+  log "${which} 证书校验通过（${host}）"
+  return 0
+}
+
+IFS=',' read -r -a STAGED <<< "${REQ_STAGED:-}"
+for which in "${STAGED[@]:-}"; do
+  [[ -z "$which" ]] && continue
+  sp="${STATE_DIR}/cert-request-${which}.pem"
+  sk="${STATE_DIR}/cert-request-${which}.key"
+  host="$([[ "$which" == "admin" ]] && echo "$REQ_ADMIN_HOST" || echo "$REQ_USER_HOST")"
+  check_cert "$which" "$host" "$sp" "$sk" || die_rollback "${which} 证书校验失败，未写入任何配置"
+  mv "$sp" "${CERT_DIR}/${which}.pem"
+  mv "$sk" "${CERT_DIR}/${which}.key"
+  chmod 600 "${CERT_DIR}/${which}.pem" "${CERT_DIR}/${which}.key"
+  chown root:root "${CERT_DIR}/${which}.pem" "${CERT_DIR}/${which}.key" 2>/dev/null || true   # root 读任意文件；非 root 测试环境无法 chown
+  log "${which} 证书已就位并移除暂存件"
+done
+
+# Full/Strict 模式必须存在可用证书（暂存的或此前的）；Flexible 不要求
+require_cert() {  # require_cert <which> <host> <cdn> <ssl>
+  local which="$1" host="$2" cdn="$3" ssl="$4"
+  [[ "$cdn" == "none" || "$ssl" == "flexible" || "$ssl" == "auto" || -z "$host" ]] && return 0
+  if [[ -f "${CERT_DIR}/${which}.pem" && -f "${CERT_DIR}/${which}.key" ]]; then
+    check_cert "$which" "$host" "${CERT_DIR}/${which}.pem" "${CERT_DIR}/${which}.key"
+    return $?
+  fi
+  [[ -d "/etc/letsencrypt/live/${host}" ]] && { log "${which} 使用 Let's Encrypt 证书（/etc/letsencrypt/live/${host}）"; return 0; }
+  [[ -f "/etc/ssl/blog/origin.pem" ]] && { log "${which} 使用内置自签源站证书（/etc/ssl/blog）"; return 0; }
+  log "${which} 入口缺少源站证书（ssl=${ssl}）"
+  return 1
+}
+require_cert user  "$REQ_USER_HOST" "$REQ_CDN" "$REQ_SSL" \
+  || die_rollback "用户端缺少可用的源站证书（Full/Strict 需要）；已回滚"
+if [[ -n "$REQ_ADMIN_HOST" ]]; then
+  require_cert admin "$REQ_ADMIN_HOST" "${REQ_ADMIN_CDN:-$REQ_CDN}" "${REQ_ADMIN_SSL:-$REQ_SSL}" \
+    || die_rollback "管理端缺少可用的源站证书（Full/Strict 需要）；已回滚"
+fi
+
+# ---------- 4. 原子写入 Nginx 配置 ----------
+mv "$REQ_NGINX_FILE" "$NGINX_SITE"
+chmod 644 "$NGINX_SITE"
+mkdir -p "$(dirname "$NGINX_LINK")"
+ln -sf "$NGINX_SITE" "$NGINX_LINK"
+
+# ---------- 5. 校验并重载 ----------
+if ! nginx -t 2>/tmp/blog-nginx-test.log; then
+  die_rollback "nginx 配置校验失败（已回滚）：$(tail -n 3 /tmp/blog-nginx-test.log | tr '\n' ' ')"
+fi
+if ! systemctl reload nginx 2>/tmp/blog-nginx-reload.log; then
+  die_rollback "nginx 重载失败（已回滚）：$(tail -n 3 /tmp/blog-nginx-reload.log | tr '\n' ' ')"
+fi
+log "nginx 已重载，配置生效"
+write_result true
+echo "ok id=${REQ_ID}"
