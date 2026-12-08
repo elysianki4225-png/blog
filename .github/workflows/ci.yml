@@ -64,3 +64,24 @@ jobs:
             bash -n "$f"
             test -x "$f"
           done
+
+  go:
+    name: Go 后端 build + vet（fts5）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-go
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache-dependency-path: backend-go/go.mod
+      - name: go mod tidy（校验 go.mod 完整性，生成 go.sum）
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod
+      - name: go vet
+        run: go vet ./...
+      - name: go build -tags fts5
+        run: go build -tags fts5 ./...

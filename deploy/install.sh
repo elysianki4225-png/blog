@@ -26,7 +26,7 @@
 # 日志上限：journald ≤64MB（drop-in + vacuum）；部署/快照日志 ≤4/5MB；vault.jsonl 后端自动 10MB 轮转（BLOG_VAULT_MAX_MB）。
 # 检测到已安装过（存在 /opt/blog、/usr/local/bin/blog-backend、blog 服务或数据目录）时，
 # 脚本会明确提示「更新」还是「卸载并全新安装」；全新 VPS 则直接安装。流程全程带进度条。
-# 过程：依赖安装 → Rust 工具链 → 拉取源码 → 编译后端 → systemd 守护
+# 过程：依赖安装 → Go 工具链 → 拉取源码 → 编译后端 → systemd 守护
 #      → Nginx 反代 → HTTPS（certbot 自动签发 / CF 自签 / 裸 IP 纯 HTTP）
 # =============================================================================
 
@@ -49,7 +49,7 @@ TS="$(date +%Y%m%d%H%M%S)"
 LOG_DIR="/var/log"
 DEPLOY_LOG="${LOG_DIR}/blog-deploy.log"
 APT_LOG="${LOG_DIR}/blog-deploy-apt.log"
-CARGO_LOG="${LOG_DIR}/blog-deploy-cargo.log"
+GO_BUILD_LOG="${LOG_DIR}/blog-deploy-go.log"
 SNAPSHOT_LOG="${LOG_DIR}/blog-snapshots.jsonl"
 WU_PATH="/usr/local/bin/Wu"
 DOCTOR_PATH="/usr/local/bin/blog-doctor"
@@ -152,13 +152,13 @@ snapshot_pre() {
   dpkg-query -W -f='${Package}\n' 2>/dev/null | sort > "$snapdir/pre-pkgs.txt" || : > "$snapdir/pre-pkgs.txt"
   local default_site="no"
   [[ -e /etc/nginx/sites-enabled/default || -L /etc/nginx/sites-enabled/default ]] && default_site="yes"
-  local cargo_ok="no"
-  { command -v cargo >/dev/null 2>&1 || [[ -x "${HOME}/.cargo/bin/cargo" ]]; } && cargo_ok="yes"
-  append_snapshot pre "$(printf '{"packages_file":"%s","packages_count":%d,"default_site_enabled":"%s","nginx_installed":"%s","certbot_installed":"%s","rust_installed":"%s","blog_user_existed":"%s","install_dir_existed":"%s"}' \
+  local go_ok="no"
+  { command -v go >/dev/null 2>&1; } && go_ok="yes"
+  append_snapshot pre "$(printf '{"packages_file":"%s","packages_count":%d,"default_site_enabled":"%s","nginx_installed":"%s","certbot_installed":"%s","go_installed":"%s","blog_user_existed":"%s","install_dir_existed":"%s"}' \
     "$snapdir/pre-pkgs.txt" "$(wc -l < "$snapdir/pre-pkgs.txt" | tr -d ' ')" "$default_site" \
     "$(command -v nginx >/dev/null 2>&1 && echo yes || echo no)" \
     "$(command -v certbot >/dev/null 2>&1 && echo yes || echo no)" \
-    "$cargo_ok" \
+    "$go_ok" \
     "$(id blog >/dev/null 2>&1 && echo yes || echo no)" \
     "$([[ -d "$INSTALL_DIR" ]] && echo yes || echo no)")"
 }
@@ -287,7 +287,7 @@ do_uninstall() {
   nginx -t 2>/dev/null && systemctl reload nginx || true
   rm -f "$BIN_PATH" "$WU_PATH" "$DOCTOR_PATH"
   rm -f /usr/local/bin/blog-domain-apply /etc/sudoers.d/blog-domain-apply
-  rm -f "$DEPLOY_LOG" "$APT_LOG" "$CARGO_LOG"
+  rm -f "$DEPLOY_LOG" "$APT_LOG" "$GO_BUILD_LOG"
   rm -rf "$INSTALL_DIR"
   rm -rf /etc/ssl/blog   # 本脚本生成的自签源站证书（cf 模式）
   if [[ $PURGE -eq 1 ]]; then
@@ -367,7 +367,7 @@ except Exception:
   fi
 
   # 5) 日志（部署日志 / 快照日志）
-  rm -f "$DEPLOY_LOG" "$APT_LOG" "$CARGO_LOG"
+  rm -f "$DEPLOY_LOG" "$APT_LOG" "$GO_BUILD_LOG"
   rm -f "$DATA_DIR"/vault.jsonl*
 
   # 6) 数据 / 配置 / 系统用户（干净卸载必删）
@@ -587,7 +587,7 @@ dpkg --configure -a >/dev/null 2>&1 || true
   apt-get update -qq >>"$APT_LOG" 2>&1 && \
   apt-get install -y -qq \
     ca-certificates curl git openssl sqlite3 sudo \
-    build-essential pkg-config libssl-dev lld \
+    golang-go \
     nginx certbot python3-certbot-nginx \
     >>"$APT_LOG" 2>&1
 } || { tail -n 30 "$APT_LOG" >&2; die "apt 安装失败（update 或 install 失败），详见 ${APT_LOG}"; }
@@ -595,47 +595,63 @@ cap_file "$APT_LOG" 4194304
 ok "系统依赖就绪"
 
 # =============================================================================
-# 第 3 步：Rust 工具链
+# 第 3 步：Go 工具链
 # =============================================================================
-progress 3 "检查 / 安装 Rust 工具链"
-if ! command -v cargo >/dev/null 2>&1 && [[ ! -x "$HOME/.cargo/bin/cargo" ]]; then
-  log "未检测到 cargo，正在通过 rustup 安装（stable, minimal）……"
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+progress 3 "检查 / 安装 Go 工具链"
+# backend-go/go.mod 要求 go >= 1.22；Debian 12 apt 的 golang-go 只有 1.19，
+# 版本不足（或缺失）时从官方 tarball 安装到 /usr/local/go（PATH 优先于 apt 旧版）。
+GO_MIN_MAJOR=1
+GO_MIN_MINOR=22
+go_version_ok() { # go_version_ok <go二进制> —— 版本 >= 1.22
+  local v major minor
+  v="$("$1" version 2>/dev/null | awk '{print $3}')"   # 形如 go1.22.12
+  v="${v#go}"
+  major="${v%%.*}"; minor="${v#*.}"; minor="${minor%%.*}"
+  [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || return 1
+  (( major > GO_MIN_MAJOR || (major == GO_MIN_MAJOR && minor >= GO_MIN_MINOR) ))
+}
+GO_BIN=""
+if command -v go >/dev/null 2>&1 && go_version_ok "$(command -v go)"; then
+  GO_BIN="$(command -v go)"
 fi
-export PATH="$HOME/.cargo/bin:/usr/local/cargo/bin:$PATH"
-command -v cargo >/dev/null 2>&1 || die "Rust 安装失败：找不到 cargo"
-CARGO_BIN="$(command -v cargo)"
-ok "Rust: $($CARGO_BIN --version)"
+if [[ -z "$GO_BIN" ]]; then
+  log "未检测到满足要求的 Go（>= ${GO_MIN_MAJOR}.${GO_MIN_MINOR}），安装官方 tarball……"
+  GO_ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
+  case "$GO_ARCH" in
+    amd64|x86_64) GO_ARCH=amd64 ;;
+    arm64|aarch64) GO_ARCH=arm64 ;;
+    *) die "不支持的 CPU 架构：${GO_ARCH}（Go 官方 tarball 仅 amd64/arm64）" ;;
+  esac
+  GO_TARBALL="go1.22.12.linux-${GO_ARCH}.tar.gz"
+  curl -fsSL --retry 3 "https://dl.google.com/go/${GO_TARBALL}" -o "/tmp/${GO_TARBALL}" \
+    || die "下载 Go 工具链失败（https://dl.google.com/go/${GO_TARBALL}）"
+  rm -rf /usr/local/go
+  tar -C /usr/local -xzf "/tmp/${GO_TARBALL}" || die "解压 Go 工具链失败"
+  rm -f "/tmp/${GO_TARBALL}"
+  ln -sf /usr/local/go/bin/go /usr/local/bin/go
+  GO_BIN=/usr/local/go/bin/go
+fi
+go_version_ok "$GO_BIN" || die "Go 版本过旧（需要 >= ${GO_MIN_MAJOR}.${GO_MIN_MINOR}）：$($GO_BIN version)"
+ok "Go: $($GO_BIN version)"
 
-# ---------- Rust 编译优化（对低性能 / 小内存 VPS 尤其重要）----------
-# 并行编译数：优先环境变量 BLOG_CARGO_BUILD_JOBS；否则按可用内存估算
+# ---------- Go 编译优化（对低性能 / 小内存 VPS 尤其重要）----------
+# 并行编译数：优先环境变量 BLOG_GO_BUILD_JOBS；否则按可用内存估算
 #   512MB 以下 → 1 并行；1GB 以下 → 2；否则取 nproc（上限 4）
-CARGO_BUILD_JOBS="${BLOG_CARGO_BUILD_JOBS:-}"
-if [[ -z "$CARGO_BUILD_JOBS" ]]; then
+GO_BUILD_JOBS="${BLOG_GO_BUILD_JOBS:-}"
+if [[ -z "$GO_BUILD_JOBS" ]]; then
   mem_kb="$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
   if [[ "$mem_kb" -lt 524288 ]]; then
-    CARGO_BUILD_JOBS=1
+    GO_BUILD_JOBS=1
   elif [[ "$mem_kb" -lt 1048576 ]]; then
-    CARGO_BUILD_JOBS=2
+    GO_BUILD_JOBS=2
   else
     nproc_val="$(nproc 2>/dev/null || echo 4)"
-    CARGO_BUILD_JOBS="$(( nproc_val < 4 ? nproc_val : 4 ))"
+    GO_BUILD_JOBS="$(( nproc_val < 4 ? nproc_val : 4 ))"
   fi
 fi
-export CARGO_BUILD_JOBS
-log "cargo 编译并行数: ${CARGO_BUILD_JOBS}"
-
-# 使用 lld 链接器（若可用），链接明显更快
-if command -v lld >/dev/null 2>&1 || [[ -x /usr/bin/lld ]]; then
-  export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-fuse-ld=lld"
-  log "Rust 链接器: lld（已启用）"
-else
-  log "Rust 链接器: 系统默认（未检测到 lld）"
-fi
-
-# 网络更稳：用 git CLI 而非 libgit2 获取 crates 依赖的 git 仓库
-export CARGO_NET_GIT_FETCH_WITH_CLI=true
-export CARGO_NET_RETRY="${CARGO_NET_RETRY:-3}"
+export GO_BUILD_JOBS
+export GOMAXPROCS="$GO_BUILD_JOBS"
+log "go 编译并行数: ${GO_BUILD_JOBS} (GOMAXPROCS=$GOMAXPROCS)"
 
 # =============================================================================
 # 第 4 步：拉取源码
@@ -652,17 +668,20 @@ else
 fi
 
 # =============================================================================
-# 第 5 步：编译后端
+# 第 5 步：编译 Go 后端
 # =============================================================================
-progress 5 "编译 Rust 后端（release，首次约 3~8 分钟）"
-mkdir -p "$INSTALL_DIR/target"
-: > "$CARGO_LOG"
-heartbeat_run "cargo build --release" "$CARGO_LOG" bash -c 'cd "$1" && "$2" build --release --locked 2>>"$3" || "$2" build --release' _ "$INSTALL_DIR/backend" "$CARGO_BIN" "$CARGO_LOG" \
-  || { tail -n 30 "$CARGO_LOG" >&2; die "cargo build 失败，详见 ${CARGO_LOG}"; }
-cap_file "$CARGO_LOG" 4194304
-cp "$INSTALL_DIR/backend/target/release/blog-backend" "$BIN_PATH"
+progress 5 "编译 Go 后端（release，首次约 1~3 分钟）"
+# GOFLAGS=-mod=mod：仓库不带 go.sum（本地可离线 replace 构建），
+# 服务器首次构建时联网补全 go.sum。
+export GOFLAGS="-mod=mod"
+export GOCACHE="$INSTALL_DIR/.cache"
+mkdir -p "$INSTALL_DIR/.cache"
+: > "$GO_BUILD_LOG"
+heartbeat_run "go build" "$GO_BUILD_LOG" bash -c 'cd "$1/backend-go" && exec "$2" build -tags fts5 -ldflags "-s -w" -o "$3" .' _ "$INSTALL_DIR" "$GO_BIN" "$BIN_PATH" "$GO_BUILD_LOG" \
+  || { tail -n 30 "$GO_BUILD_LOG" >&2; die "go build 失败，详见 ${GO_BUILD_LOG}"; }
+cap_file "$GO_BUILD_LOG" 4194304
 chmod 755 "$BIN_PATH"
-ok "后端已编译并安装到 ${BIN_PATH}"
+ok "Go 后端已编译并安装到 ${BIN_PATH}"
 
 # =============================================================================
 # 第 6 步：用户、目录、配置文件（幂等）
@@ -739,7 +758,7 @@ fi
   echo "COOKIE_SECURE=${COOKIE_SECURE}"
   echo "UPLOAD_DIR=${DATA_DIR}/uploads"
   echo "SECRET_FILE=${DATA_DIR}/secret.key"
-  echo "RUST_LOG=info"
+  echo "GOLANG_LOG=info"
   echo "BLOG_TG_NETWORK=${BLOG_TG_NETWORK}"
   echo "BLOG_TG_DIRECT=${BLOG_TG_DIRECT}"
   if [[ -n "${ADMIN_PW:-}" ]]; then
@@ -1043,7 +1062,7 @@ JCONF
 systemctl restart systemd-journald 2>/dev/null || true
 journalctl --vacuum-size=64M >/dev/null 2>&1 || true
 cap_file "$APT_LOG" 4194304
-cap_file "$CARGO_LOG" 4194304
+cap_file "$GO_BUILD_LOG" 4194304
 cap_file "$DEPLOY_LOG" 4194304
 cap_file "$SNAPSHOT_LOG" 5242880
 ok "日志上限已生效（journald ≤64MB；部署/快照日志 ≤4/5MB；vault.jsonl 后端自动 10MB 轮转）"

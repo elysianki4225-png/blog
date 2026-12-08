@@ -22,3 +22,8 @@ Thumbs.db
 /qa/node_modules/
 /qa/bundle-blog.js
 /qa/bundle-admin.js
+
+# 本地 Go 工具链（bootstrap 构建，勿入库）
+/.toolchains/
+/go.work
+/go.work.sum
