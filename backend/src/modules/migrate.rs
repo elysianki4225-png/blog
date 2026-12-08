@@ -188,7 +188,7 @@ async fn compute_preflight(pool: &sqlx::SqlitePool, cfg: &std::sync::Arc<crate::
     }
 
     if skipped_items > 0 {
-        messages.push(format!("将跳过 {} 项（合计 {}），原因见下方列表", skipped_items, fmt_bytes(skipped_bytes)));
+        messages.push(format!("将跳过 {} 项（合计 {}），原因见下方列表", skipped_items, fmt_bytes(skipped_bytes.max(0) as u64)));
     }
     if kind == "media_to_tg" {
         messages.push("迁移成功后会立即清理对应本地缓存，磁盘占用只会减少".into());
