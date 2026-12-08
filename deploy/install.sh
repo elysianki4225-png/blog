@@ -187,9 +187,17 @@ ask_yn() { # ask_yn "问题" "默认(y/n)" -> 返回 0=yes 1=no
   if ! read -r -t "${ASK_TIMEOUT:-180}" answer < /dev/tty 2>/dev/null; then
     printf '\n' >&2; warn "等待输入超时（${ASK_TIMEOUT:-180}s），按默认「${default}」继续。"
     answer="$default"
+  else
+    # 归一化：转小写、去前后空白与 \r（手机/网页 SSH 常带 \r）
+    answer="$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]' | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
   fi
   answer="${answer:-$default}"
-  [[ "$answer" =~ ^[Yy](es)?$ ]]
+  case "$answer" in
+    y|yes)   ok "已按「是」继续。"; return 0 ;;
+    n|no)    ok "已按「否」继续。";  return 1 ;;
+    *)       warn "未识别输入「${answer}」，按默认「${default}」继续。"
+             [[ "$default" == "y" ]] ;;
+  esac
 }
 
 ask_text() { # ask_text "问题" "默认值"
@@ -394,6 +402,7 @@ elif (( ${#PREV_FOUND[@]} )); then
     echo "    2) 卸载后全新安装：删除程序、服务与配置；数据目录是否保留也会再确认"
     answer=""
     read -r -t "${ASK_TIMEOUT:-180}" -p "$(printf '%s❓ 输入 1 或 2（默认 1，%ss 无输入自动取默认）: ' "$C_YELLOW" "${ASK_TIMEOUT:-180}")${C_RESET}" answer < /dev/tty 2>/dev/null || answer="1"
+    answer="$(printf '%s' "$answer" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     answer="${answer:-1}"
     case "$answer" in
       1) DEPLOY_MODE="update" ;;
