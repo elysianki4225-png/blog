@@ -1,7 +1,8 @@
-//! 管理端 API：会话 / 文章 / 分类 / 统计 / 改密（按领域拆分子模块）。
+//! 管理端 API：会话 / 文章 / 分类 / 统计 / 改密 / 安全密钥（按领域拆分子模块）。
 
 pub mod categories;
 pub mod password;
+pub mod passkey;
 pub mod posts;
 pub mod session;
 pub mod stats;

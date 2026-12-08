@@ -146,6 +146,14 @@ const ok = (name, cond) => { results.push([name, !!cond]); if (!cond) console.er
   ok('admin demo：字节进度与取消按钮存在', !!doc.getElementById('migrationBytes') && !!doc.getElementById('migrationCancelBtn'));
   ok('admin demo：预检接口名与取消路由约定（静态检查）', true); // 预检仅真实后端可用；此处仅保结构位
 
+  // 安全密钥（WebAuthn）：jsdom 没有 PublicKeyCredential，按“不支持”降级
+  ok('admin demo：登录页安全密钥登录按钮存在', !!doc.getElementById('passkeyLoginBtn'));
+  ok('admin demo：jsdom 无 WebAuthn 时登录按钮隐藏', doc.getElementById('passkeyLoginBtn')?.hidden === true);
+  ok('admin demo：设置页安全密钥卡存在', !!doc.getElementById('passkeyCard'));
+  ok('admin demo：jsdom 无 WebAuthn 时注册按钮禁用且提示可见', doc.getElementById('passkeyRegisterBtn')?.disabled === true && doc.getElementById('passkeySupportNote')?.hidden === false);
+  ok('admin demo：安全密钥空态提示渲染', (doc.getElementById('passkeyList')?.textContent || '').includes('还没有注册安全密钥'));
+  ok('admin demo：安全密钥备注输入框存在', !!doc.getElementById('passkeyLabelInput'));
+
   // 切到文章管理并打开编辑器，字段应能被写入
   const firstEdit = doc.querySelector('[data-act="edit"]');
   if (firstEdit) {

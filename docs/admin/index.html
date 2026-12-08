@@ -61,7 +61,13 @@
         <span class="btn-label">登 录</span>
         <span class="btn-spinner" aria-hidden="true"></span>
       </button>
-      <p class="login-hint muted">密码由部署参数 <code>--admin-password</code> 或首次进入时的选择决定；无密码则顶部会持续提醒。<br />忘记密码？在 VPS 上 <code>Wu</code> → 8 重置，或以 <code>RESET_ADMIN_PASSWORD=新密码</code> 重启服务。</p>
+      <div class="login-or" aria-hidden="true"><span>或者</span></div>
+      <button class="btn btn-outlined btn-lg passkey-login-btn" type="button" id="passkeyLoginBtn">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5a5.5 5.5 0 0 0-5.2 7L3 16.3 4.1 19 7 20.5l.9 1.6 2.9-.8a5.5 5.5 0 1 0 3.2-17.8z"/><circle cx="15.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/></svg>
+        <span class="btn-label">使用安全密钥登录</span>
+        <span class="btn-spinner" aria-hidden="true"></span>
+      </button>
+      <p class="login-hint muted">密码由部署参数 <code>--admin-password</code> 或首次进入时的选择决定；也可以先用密码进入后在「设置 → 安全密钥」注册一枚手机/电脑/YubiKey，之后免密码登录。<br />忘记密码？在 VPS 上 <code>Wu</code> → 8 重置，或以 <code>RESET_ADMIN_PASSWORD=新密码</code> 重启服务。</p>
       <a class="login-back" href="../">← 返回博客前台</a>
     </form>
   </main>
@@ -628,6 +634,23 @@
             <div class="settings-actions"><button class="btn btn-filled" type="submit" id="changePasswordSubmitBtn">更新密码</button></div>
             </div>
           </form>
+
+          <!-- ── 安全密钥 / 通行密钥 ── -->
+          <div class="card panel settings-card" id="passkeyCard">
+            <div class="panel-head"><h2>安全密钥</h2></div>
+            <p class="muted small">手机（Face ID / Touch ID / 屏幕锁）、电脑（Windows Hello / 指纹 / Mac Touch ID）或硬件密钥（YubiKey 等）都可以注册为登录凭据；注册后登录页会出现「使用安全密钥登录」，免密码进入。手机和电脑各注册一枚最稳妥；注册过的密钥可以随时在这里删除。</p>
+            <ul class="passkey-list" id="passkeyList" aria-live="polite">
+              <li class="passkey-item passkey-item-empty muted small">还没有注册安全密钥</li>
+            </ul>
+            <label class="field passkey-label-field" for="passkeyLabelInput">
+              <span class="field-label">备注（可选，方便区分多枚密钥）</span>
+              <input class="field-input" id="passkeyLabelInput" type="text" maxlength="60" placeholder="例如：我的手机 / MacBook / YubiKey" autocomplete="off" />
+            </label>
+            <div class="settings-actions wrap">
+              <button class="btn btn-filled" type="button" id="passkeyRegisterBtn">＋ 注册新的安全密钥</button>
+            </div>
+            <p class="muted small passkey-support-note" id="passkeySupportNote" hidden>当前浏览器不支持 WebAuthn（安全密钥），请更换为 Chrome / Edge / Safari / Firefox 的较新版本后再试。</p>
+          </div>
 
           <!-- ── 关于 ── -->
           <div class="card panel settings-card">
