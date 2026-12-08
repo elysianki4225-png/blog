@@ -70,7 +70,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     db::purge_old_ip_hashes(&pool).await;
     // 进程重启：残留的迁移任务标记为中断（释放「一次一个」的锁）
     db::recover_interrupted_jobs(&pool).await;
-    // TG 缓存裁剪到上限（默认 256MB，BLOG_CACHE_MAX_MB 可调）
+    // TG 缓存裁剪到上限（默认 = 自动检测磁盘总量/20，16MB–1GB；BLOG_CACHE_MAX_MB 可强制指定）
     crate::storage::evict_cache_to_cap(&cfg);
 
     let cfg = Arc::new(cfg);

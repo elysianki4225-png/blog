@@ -71,18 +71,25 @@ pub(crate) fn cache_file(cfg: &Config, sha: &str) -> PathBuf { cache_dir(cfg).jo
 pub(crate) fn disk_file(cfg: &Config, sha: &str) -> PathBuf { upload_root(cfg).join(format!("{sha}.bin")) }
 
 /// TG 缓存上限（LRU，按 mtime 最旧先删）。
-/// 默认 256MB（5G 小盘友好）；可用 BLOG_CACHE_MAX_MB 覆盖（16–4096）。
-pub(crate) fn cache_cap_bytes() -> u64 {
-    std::env::var("BLOG_CACHE_MAX_MB")
+/// 未设置 BLOG_CACHE_MAX_MB 时**自动检测磁盘总量**，取 5%（16MB–1GB）；
+/// 检测失败兜底 256MB。显式设置 BLOG_CACHE_MAX_MB 时按设置值（16–4096 MB）。
+/// 不绑定任何固定磁盘容量（如 5G）。
+pub(crate) fn cache_cap_bytes(cfg: &Config) -> u64 {
+    if let Some(mb) = std::env::var("BLOG_CACHE_MAX_MB")
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok())
-        .map(|mb| mb.clamp(16, 4096) * 1024 * 1024)
-        .unwrap_or(256 * 1024 * 1024)
+    {
+        return mb.clamp(16, 4096) * 1024 * 1024;
+    }
+    match disk_space(upload_root(cfg).as_path()) {
+        Some((total, _)) => (total / 20).clamp(16 * 1024 * 1024, 1024 * 1024 * 1024),
+        None => 256 * 1024 * 1024, // 无法检测时的兜底值
+    }
 }
 
 /// 把缓存目录裁剪到上限以内（按 mtime 从旧到新删除）。
 pub fn evict_cache_to_cap(cfg: &Config) {
-    let cap = cache_cap_bytes();
+    let cap = cache_cap_bytes(cfg);
     let dir = cache_dir(cfg);
     let entries = match std::fs::read_dir(&dir) {
         Ok(e) => e,
@@ -123,16 +130,27 @@ pub(crate) fn write_cache(cfg: &Config, sha: &str, cipher: &[u8]) -> std::io::Re
     Ok(())
 }
 
-/// 文件系统可用字节数（Linux df -B1）；失败或非 GNU df 返回 None。
-pub(crate) fn disk_free_bytes(path: &std::path::Path) -> Option<u64> {
+/// 文件系统空间检测（Linux df -B1，返回 总字节数, 可用字节数）。
+/// 返回 None 表示当前环境无法检测（非 GNU df / 探测失败），调用方必须显式处理，
+/// 不允许把「检测不到」当成「空间充足」。
+pub(crate) fn disk_space(path: &std::path::Path) -> Option<(u64, u64)> {
     let out = std::process::Command::new("df").arg("-B1").arg(path).output().ok()?;
     if !out.status.success() {
         return None;
     }
     let text = String::from_utf8_lossy(&out.stdout);
+    // 文件系统名过长时 df 会换行，数字所在的是最后一行：
+    // Filesystem 1B-blocks Used Available Use% Mounted on
     let line = text.lines().last()?;
-    // Filesystem 1B-blocks Used Available Use% Mounted on → Available 是第 4 列
-    line.split_whitespace().nth(3)?.parse::<u64>().ok()
+    let cols: Vec<&str> = line.split_whitespace().collect();
+    let total: u64 = cols.get(1)?.parse().ok()?;
+    let available: u64 = cols.get(3)?.parse().ok()?;
+    Some((total, available))
+}
+
+/// 文件系统可用字节数；无法检测返回 None。
+pub(crate) fn disk_free_bytes(path: &std::path::Path) -> Option<u64> {
+    disk_space(path).map(|(_, free)| free)
 }
 
 /// LRU：读命中时刷新缓存文件 mtime（set_modified 失败可忽略）。

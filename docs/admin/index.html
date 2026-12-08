@@ -351,7 +351,7 @@
               <div class="migration-stat"><strong id="statPostMirror">–</strong><span>文章已镜像</span></div>
               <div class="migration-stat"><strong id="statCache">–</strong><span>TG 缓存</span></div>
               <div class="migration-stat"><strong id="statCacheCap">–</strong><span>缓存上限</span></div>
-              <div class="migration-stat"><strong id="statDiskFree">–</strong><span>磁盘剩余</span></div>
+              <div class="migration-stat"><strong id="statDiskFree">–</strong><span>磁盘（剩余/总量）</span></div>
             </div>
             <div class="migration-actions">
               <button class="btn btn-outlined" type="button" id="migrateToTgBtn">
@@ -374,8 +374,8 @@
                 <li><strong>媒体 TG → 磁盘</strong>：&gt; 20MB 无法回源，跳过（只能留在 TG 或删除）；TG 里的文章镜像消息不回搬；未配置 TG 时只能迁移本地缓存命中的项。</li>
                 <li><strong>文章镜像 → TG</strong>：只向上补齐副本，不搬走本地密文；单篇正文 &gt; 50MB（<code>sendDocument</code> 上限）跳过。</li>
                 <li><strong>两端都不迁移</strong>：SQLite 本体、<code>posts_fts</code> 全文索引、<code>secret.key</code> 主密钥、sessions、<code>vault.jsonl</code>。</li>
-                <li>媒体→TG 迁移成功后立即清理本地副本；TG 读缓存有 LRU 上限（默认 256MB，可用 <code>BLOG_CACHE_MAX_MB</code> 调整），上万篇图片/视频不会撑爆 5GB 磁盘。</li>
-                <li>迁移前会强制预检：统计待迁字节数与磁盘剩余，<strong>空间不足先提示、不开始</strong>；任务可在后台运行，退出本页不中断，可重新打开查看或取消。</li>
+                <li>媒体→TG 迁移成功后立即清理本地副本；TG 读缓存有 LRU 上限（自动 = 探测到的磁盘总量 / 20，16MB–1GB；可用 <code>BLOG_CACHE_MAX_MB</code> 强制指定），上万篇图片/视频不会把磁盘写爆。</li>
+                <li>迁移前会强制预检：自动探测磁盘 <strong>总量 / 剩余</strong>（df -B1，不绑定任何固定容量），统计待迁字节数并对比，<strong>空间不足先提示、不开始</strong>；任务可在后台运行，退出本页不中断，可重新打开查看或取消。</li>
               </ul>
             </details>
             <div class="migration-progress" id="migrationProgress" hidden>

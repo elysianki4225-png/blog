@@ -6,12 +6,12 @@
 //! - 一次只允许一个任务在跑；进度写 migration_jobs 表，admin 轮询查看。
 //! - TG 读取一律经 VPS 代理（getFile/下载），绝不把 TG 地址暴露给前端。
 //!
-//! 5G 小盘 / 上万篇文章的设计：
+//! 小容量磁盘 / 上万篇文章的设计（磁盘容量一律自动检测，不绑定任何固定值）：
 //! - 迁移前强制预检（POST /api/admin/storage/preflight 与启动时的服务端硬校验）：
 //!   媒体→磁盘 需满足 可用空间 ≥ 待迁字节 + 512MB 余量；TG 不接受的文件（Bot API
 //!   getFile 上限 20MB）在预检与迁移时都会标为 skipped，不会计入失败、也不会反复重试。
 //! - 媒体→TG 迁移成功后立刻删掉本地缓存（文件已上 TG，留缓存只会占盘）；
-//!   读回源会按需重建，缓存有全局 LRU 上限（默认 256MB，BLOG_CACHE_MAX_MB 可调）。
+//!   读回源会按需重建，缓存有全局 LRU 上限（自动 = 探测到的磁盘总量/20，16MB–1GB；BLOG_CACHE_MAX_MB 可强制指定）。
 //! - FTS5 全文索引常驻 SQLite，与正文存哪无关，上万篇仍是毫秒级。
 //! - 任务在后端 tokio 中运行，与前端是否断开无关；退出界面不中断；重新打开可看到进度。
 //! - 进程重启时，启动自检会把残留的 running 任务标记为 failed（可重新发起，已完成项不会重复迁移）。
@@ -22,7 +22,7 @@ use crate::{
     error::AppError,
     settings,
     state::AppState,
-    storage::{disk_file, cache_file, cache_dir, disk_free_bytes, media_key, upload_root, tg_download, tg_send_document, tg_api, append_journal, evict_cache_to_cap, TG_DOWNLOAD_MAX, TG_UPLOAD_MAX},
+    storage::{disk_file, cache_file, cache_dir, disk_free_bytes, disk_space, media_key, upload_root, tg_download, tg_send_document, tg_api, append_journal, evict_cache_to_cap, TG_DOWNLOAD_MAX, TG_UPLOAD_MAX},
 };
 use axum::{
     extract::{Path, State},
@@ -120,8 +120,10 @@ struct Preflight {
     total_bytes: i64,
     eligible_bytes: i64,
     skipped_bytes: i64,
+    disk_total_bytes: Option<u64>,
     disk_free_bytes: Option<u64>,
     disk_needed_bytes: Option<u64>,
+    disk_reserve_bytes: u64,
     disk_ok: bool,
     tg_configured: bool,
     ok_to_proceed: bool,
@@ -156,7 +158,9 @@ async fn compute_preflight(pool: &sqlx::SqlitePool, cfg: &std::sync::Arc<crate::
 
     // 磁盘空间（只对 TG→磁盘 硬约束）
     let disk_needed = if kind == "media_to_disk" { Some((eligible_bytes.max(0) as u64) + eligible_bytes.max(0) as u64 / 100) } else { None }; // +1% 校验开销
-    let free = disk_free_bytes(upload_root(cfg).as_path());
+    let space = disk_space(upload_root(cfg).as_path());
+    let total_disk = space.map(|(t, _)| t);
+    let free = space.map(|(_, f)| f);
     let mut disk_ok = true;
     if let Some(needed) = disk_needed {
         match free {
@@ -165,25 +169,25 @@ async fn compute_preflight(pool: &sqlx::SqlitePool, cfg: &std::sync::Arc<crate::
                 if !disk_ok {
                     ok = false;
                     messages.push(format!(
-                        "磁盘空间不足：需回搬约 {}（待迁媒体 {}），可用 {}；至少需要再留 512MB 余量。请先媒体→TG 释放磁盘，或清理后再试",
-                        fmt_bytes(needed + DISK_RESERVE_BYTES), fmt_bytes(needed), fmt_bytes(f),
+                        "磁盘空间不足：需回搬约 {}（待迁媒体 {}）｜探测到剩余 {} / 共 {}；至少需要再留 512MB 余量。请先媒体→TG 释放磁盘，或清理后再试",
+                        fmt_bytes(needed + DISK_RESERVE_BYTES), fmt_bytes(needed), fmt_bytes(f), fmt_bytes(total_disk.unwrap_or(0)),
                     ));
                 } else {
                     messages.push(format!(
-                        "磁盘空间充足：需回搬约 {}，可用 {}（另保留 512MB 余量）",
-                        fmt_bytes(needed), fmt_bytes(f),
+                        "磁盘空间充足：需回搬约 {}｜探测到剩余 {} / 共 {}（另保留 512MB 余量）",
+                        fmt_bytes(needed), fmt_bytes(f), fmt_bytes(total_disk.unwrap_or(0)),
                     ));
                 }
             }
             None => {
                 disk_ok = false;
                 ok = false;
-                messages.push("无法检测磁盘可用空间（df 不可用），为安全起见不允许开始迁移".into());
+                messages.push("无法自动检测磁盘可用空间（df 不可用），为安全起见不允许开始迁移；请修复检测环境后重试".into());
             }
         }
     } else if let Some(f) = free {
         if f < 1024 * 1024 * 1024 {
-            messages.push(format!("提示：磁盘剩余仅 {}，建议关注（本方向迁移本身不额外占盘，缓存有 LRU 上限）", fmt_bytes(f)));
+            messages.push(format!("提示：探测到磁盘剩余 {} / 共 {}，偏紧，建议关注（本方向迁移本身不额外占盘，缓存有 LRU 上限）", fmt_bytes(f), fmt_bytes(total_disk.unwrap_or(0))));
         }
     }
 
@@ -203,8 +207,10 @@ async fn compute_preflight(pool: &sqlx::SqlitePool, cfg: &std::sync::Arc<crate::
     Ok(Preflight {
         total_items, eligible_items, skipped_items,
         total_bytes, eligible_bytes, skipped_bytes,
+        disk_total_bytes: total_disk,
         disk_free_bytes: free,
         disk_needed_bytes: disk_needed,
+        disk_reserve_bytes: DISK_RESERVE_BYTES,
         disk_ok,
         tg_configured,
         ok_to_proceed: ok,
@@ -233,8 +239,10 @@ fn preflight_json(p: Preflight) -> Value {
         "total_bytes": p.total_bytes,
         "eligible_bytes": p.eligible_bytes,
         "skipped_bytes": p.skipped_bytes,
+        "disk_total_bytes": p.disk_total_bytes,
         "disk_free_bytes": p.disk_free_bytes,
         "disk_needed_bytes": p.disk_needed_bytes,
+        "disk_reserve_bytes": p.disk_reserve_bytes,
         "disk_ok": p.disk_ok,
         "tg_configured": p.tg_configured,
         "ok_to_proceed": p.ok_to_proceed,
@@ -292,7 +300,7 @@ pub async fn storage_stats(
             }
         }
     }
-    let free = disk_free_bytes(upload_root(&state.cfg).as_path());
+    let space = disk_space(upload_root(&state.cfg).as_path());
 
     Ok(Json(json!({
         "storage_mode": s.storage_mode,
@@ -303,8 +311,9 @@ pub async fn storage_stats(
         "posts": posts,
         "posts_synced": posts_synced,
         "cache_bytes": cache_bytes,
-        "cache_cap_bytes": crate::storage::cache_cap_bytes(),
-        "disk_free_bytes": free,
+        "cache_cap_bytes": crate::storage::cache_cap_bytes(&state.cfg),
+        "disk_total_bytes": space.map(|(t, _)| t),
+        "disk_free_bytes": space.map(|(_, f)| f),
     })))
 }
 
@@ -515,7 +524,7 @@ async fn media_to_disk(pool: &sqlx::SqlitePool, cfg: &std::sync::Arc<crate::conf
         if job_stop_requested(pool, job_id).await { return Ok(()); }
         // 每 25 个文件复查一次余量，防止过程中被写满
         if idx > 0 && idx % 25 == 0 {
-            if let Some(f) = disk_free_bytes(&std::path::Path::new(upload_root(cfg).to_str().unwrap_or("."))) {
+            if let Some(f) = disk_free_bytes(upload_root(cfg).as_path()) {
                 if f < DISK_RESERVE_BYTES {
                     return Err(AppError::BadRequest(format!(
                         "迁移中止：磁盘只剩 {}，不足以安全继续（已完成的文件不会丢失，清理空间后可重新发起）",
