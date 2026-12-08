@@ -12,10 +12,14 @@
 #   --reset-password PW        部署后把管理员密码重置为 PW（≥8 位）
 #   --admin-password PW        首次部署使用指定管理员密码（≥8 位，默认随机生成）
 #   --name NAME                博客名字（RSS / 前后台显示，默认“我的博客”）
-#   --uninstall [--purge]      卸载（--purge 连同数据一起删除）
-#   -y, --yes                  全部使用默认值，不交互（首次部署用 nip.io，CF=no）
+#   --update                   已安装时直接走更新流程（保留数据与配置，不询问）
+#   --reinstall                已安装时先卸载再全新安装（数据默认保留；加 --purge 连数据一起删）
+#   --uninstall [--purge]      仅卸载（--purge 连同数据一起删除）
+#   -y, --yes                  全部使用默认值，不交互（已安装→更新，全新→安装；数据绝不自动删除）
 #   -h, --help                 显示帮助
 #
+# 检测到已安装过（存在 /opt/blog、/usr/local/bin/blog-backend、blog 服务或数据目录）时，
+# 脚本会明确提示「更新」还是「卸载并全新安装」；全新 VPS 则直接安装。流程全程带进度条。
 # 过程：依赖安装 → Rust 工具链 → 拉取源码 → 编译后端 → systemd 守护
 #      → Nginx 反代 → HTTPS（certbot 自动签发 / CF 自签 / 裸 IP 纯 HTTP）
 # =============================================================================
@@ -47,6 +51,8 @@ OPT_NAME="${BLOG_NAME:-}"
 ASSUME_YES=0
 UNINSTALL=0
 PURGE=0
+FORCE_UPDATE=0
+FORCE_REINSTALL=0
 
 # ---------- 终端颜色 ----------
 if [[ -t 1 ]]; then
@@ -60,6 +66,63 @@ ok()   { printf '%s  ✔ %s%s\n' "$C_GREEN" "$*" "$C_RESET"; }
 warn() { printf '%s  ⚠ %s%s\n' "$C_YELLOW" "$*" "$C_RESET"; }
 err()  { printf '%s  ✖ %s%s\n' "$C_RED" "$*" "$C_RESET" >&2; }
 die()  { err "$*"; exit 1; }
+
+# ---------- 部署进度条（全程可见，WebSSH 也能看到） ----------
+STEP_TOTAL=8
+progress() { # progress <当前步> <描述>
+  local cur="$1" label="$2"
+  local pct=$(( cur * 100 / STEP_TOTAL ))
+  local filled=$(( pct / 5 ))
+  local bar="" i
+  for (( i = 0; i < 20; i++ )); do
+    if (( i < filled )); then bar="${bar}█"; else bar="${bar}░"; fi
+  done
+  printf '\n%s[%s]%s %s%2d/%d · %d%%%s 第 %d 步 · %s\n' "$C_CYAN" "$bar" "$C_RESET" "$C_BOLD" "$cur" "$STEP_TOTAL" "$pct" "$C_RESET" "$cur" "$label"
+}
+
+# 长步骤（apt/编译）心跳：每秒原地刷新耗时，避免看起来像卡死
+heartbeat_run() { # heartbeat_run <显示名> <日志文件> <命令...>
+  local label="$1" logf="$2"; shift 2
+  local start=$SECONDS pid rc
+  "$@" >"$logf" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    printf '\r  %s⏳ %s：已用时 %ss（在跑，别急）%s' "$C_DIM" "$label" "$(( SECONDS - start ))" "$C_RESET"
+    sleep 1
+  done
+  wait "$pid"; rc=$?
+  printf '\r%*s\r' 72 ''
+  return $rc
+}
+
+# 交互式询问：默认给 180 秒，超时按默认值继续（WebSSH 无法输入时也不会永远卡住）
+ASK_TIMEOUT="${BLOG_ASK_TIMEOUT:-180}"
+have_tty() { ( : < /dev/tty ) 2>/dev/null; }
+noninteractive() { [[ $ASSUME_YES -eq 1 ]] || ! have_tty; }
+
+ask_yn() { # ask_yn "问题" "默认(y/n)" -> 返回 0=yes 1=no
+  local question="$1" default="${2:-y}" answer
+  if noninteractive; then [[ "$default" == "y" ]]; return; fi
+  local hint="[Y/n]"; [[ "$default" == "n" ]] && hint="[y/N]"
+  printf '%s❓ %s%s %s' "$C_YELLOW" "$question" "$C_RESET" "$hint " >&2
+  if ! read -r -t "${ASK_TIMEOUT:-180}" answer < /dev/tty 2>/dev/null; then
+    printf '\n' >&2; warn "等待输入超时（${ASK_TIMEOUT:-180}s），按默认「${default}」继续。"
+    answer="$default"
+  fi
+  answer="${answer:-$default}"
+  [[ "$answer" =~ ^[Yy](es)?$ ]]
+}
+
+ask_text() { # ask_text "问题" "默认值"
+  local question="$1" default="${2:-}" answer
+  if noninteractive; then printf '%s' "$default"; return; fi
+  printf '%s❓ %s%s ' "$C_YELLOW" "$question" "$C_RESET"${default:+（默认 ${default}） } >&2
+  if ! read -r -t "${ASK_TIMEOUT:-180}" answer < /dev/tty 2>/dev/null; then
+    printf '\n' >&2; warn "等待输入超时（${ASK_TIMEOUT:-180}s），按默认「${default:-空}」继续。"
+    answer="$default"
+  fi
+  printf '%s' "${answer:-$default}"
+}
 
 trap 'err "脚本在第 ${LINENO} 行失败，详见上方输出。"' ERR
 
@@ -77,7 +140,7 @@ banner() {
 EOF
 }
 
-usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
+usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
 
 # ---------- 参数解析 ----------
 while [[ $# -gt 0 ]]; do
@@ -90,6 +153,8 @@ while [[ $# -gt 0 ]]; do
     --name)           OPT_NAME="${2:?--name 需要一个值}"; shift 2 ;;
     --uninstall)      UNINSTALL=1; shift ;;
     --purge)          PURGE=1; shift ;;
+    --update)         FORCE_UPDATE=1; shift ;;
+    --reinstall)      FORCE_REINSTALL=1; shift ;;
     -y|--yes)         ASSUME_YES=1; shift ;;
     -h|--help)        usage ;;
     *) die "未知参数: $1（--help 查看用法）" ;;
@@ -107,10 +172,9 @@ case "${ID:-}" in
 esac
 
 # =============================================================================
-# 卸载
+# 卸载函数（--uninstall 与「卸载并全新安装」共用）
 # =============================================================================
-if [[ $UNINSTALL -eq 1 ]]; then
-  banner
+do_uninstall() {
   log "开始卸载……"
   systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
   rm -f "/etc/systemd/system/${SERVICE_NAME}.service"
@@ -128,36 +192,78 @@ if [[ $UNINSTALL -eq 1 ]]; then
   else
     warn "已卸载，但保留了数据目录 ${DATA_DIR} 与配置 ${CONF_DIR}（--purge 可一并删除）。"
   fi
+}
+
+if [[ $UNINSTALL -eq 1 ]]; then
+  banner
+  do_uninstall
   exit 0
 fi
 
 banner
 
 # =============================================================================
+# 已安装检测 → 全新安装 / 更新 / 卸载并全新安装（避免 WebSSH 场景下看不出脚本在等什么）
+# =============================================================================
+PREV_FOUND=()
+[[ -x "$BIN_PATH" ]]                 && PREV_FOUND+=("$BIN_PATH")
+[[ -d "$INSTALL_DIR/.git" ]]         && PREV_FOUND+=("$INSTALL_DIR")
+[[ -f "/etc/systemd/system/${SERVICE_NAME}.service" ]] && PREV_FOUND+=("systemd 服务 ${SERVICE_NAME}")
+[[ -d "$DATA_DIR" && -n "$(ls -A "$DATA_DIR" 2>/dev/null)" ]] && PREV_FOUND+=("数据目录 ${DATA_DIR}")
+
+DEPLOY_MODE="fresh"   # fresh | update | reinstall
+if [[ $FORCE_REINSTALL -eq 1 ]]; then
+  DEPLOY_MODE="reinstall"
+elif [[ $FORCE_UPDATE -eq 1 ]]; then
+  DEPLOY_MODE="update"
+elif (( ${#PREV_FOUND[@]} )); then
+  if noninteractive; then
+    DEPLOY_MODE="update"
+    log "检测到已安装过（${PREV_FOUND[*]}），当前为非交互模式 → 默认走「更新」（保留数据与配置）。"
+  else
+    echo
+    warn "检测到这台机器已安装过自托管博客："
+    for f in "${PREV_FOUND[@]}"; do echo "      - ${f}"; done
+    echo
+    echo "  请选择："
+    echo "    1) 更新（推荐）：保留数据库/上传/配置，拉取最新代码重新编译并重启"
+    echo "    2) 卸载后全新安装：删除程序、服务与配置；数据目录是否保留也会再确认"
+    answer=""
+    read -r -t "${ASK_TIMEOUT:-180}" -p "$(printf '%s❓ 输入 1 或 2（默认 1，%ss 无输入自动取默认）: ' "$C_YELLOW" "${ASK_TIMEOUT:-180}")${C_RESET}" answer < /dev/tty 2>/dev/null || answer="1"
+    answer="${answer:-1}"
+    case "$answer" in
+      1) DEPLOY_MODE="update" ;;
+      2) DEPLOY_MODE="reinstall" ;;
+      *) warn "无法识别的输入「${answer}」，按默认走「更新」。"; DEPLOY_MODE="update" ;;
+    esac
+  fi
+fi
+
+if [[ "$DEPLOY_MODE" == "reinstall" ]]; then
+  warn "即将卸载现有安装（程序 / 服务 / 配置）。"
+  if [[ $PURGE -eq 0 ]] && ! noninteractive; then
+    if ask_yn "数据目录 ${DATA_DIR}（数据库 / 上传文件 / secret.key）也一并删除吗？不可恢复" "n"; then
+      PURGE=1
+    fi
+  fi
+  do_uninstall
+  echo
+  log "已卸载，继续全新安装……"
+fi
+case "$DEPLOY_MODE" in
+  fresh)     ok "模式：全新安装" ;;
+  update)    ok "模式：更新（保留数据与配置）" ;;
+  reinstall) ok "模式：全新安装（已卸载旧版本）" ;;
+esac
+echo
+
+# =============================================================================
 # 第 1 步：网络探测 + 决定对外地址
 # =============================================================================
-log "第 1/8 步 · 探测公网地址……"
+progress 1 "探测公网地址"
 PUBLIC_IPV4="$(curl -fsS --max-time 8 https://api.ipify.org 2>/dev/null || curl -fsS --max-time 8 https://ifconfig.me 2>/dev/null || true)"
 [[ -n "${PUBLIC_IPV4:-}" ]] || PUBLIC_IPV4="$(hostname -I 2>/dev/null | awk '{print $1}')"
 [[ -n "${PUBLIC_IPV4:-}" ]] && ok "检测到 IPv4: ${PUBLIC_IPV4}" || warn "未能自动检测 IPv4（将使用 127.0.0.1 占位，Nginx 仍可正常工作）"
-
-have_tty() { ( : < /dev/tty ) 2>/dev/null; }
-
-ask_yn() { # ask_yn "问题" "默认(y/n)" -> 返回 0=yes 1=no
-  local question="$1" default="${2:-y}" answer
-  if [[ $ASSUME_YES -eq 1 ]] || ! have_tty; then [[ "$default" == "y" ]]; return; fi
-  local hint="[Y/n]"; [[ "$default" == "n" ]] && hint="[y/N]"
-  read -r -p "$(printf '%s❓ %s%s ' "$C_YELLOW" "$question" "$C_RESET")${hint} " answer < /dev/tty 2>/dev/null || answer="$default"
-  answer="${answer:-$default}"
-  [[ "$answer" =~ ^[Yy](es)?$ ]]
-}
-
-ask_text() { # ask_text "问题" "默认值"
-  local question="$1" default="${2:-}" answer
-  if [[ $ASSUME_YES -eq 1 ]] || ! have_tty; then printf '%s' "$default"; return; fi
-  read -r -p "$(printf '%s❓ %s%s ' "$C_YELLOW" "$question" "$C_RESET")${default:+（默认 ${default}）} " answer < /dev/tty 2>/dev/null || answer="$default"
-  printf '%s' "${answer:-$default}"
-}
 
 DOMAIN=""
 CF_PROXIED=0
@@ -258,20 +364,24 @@ SITE_NAME="${SITE_NAME//$'\n'/}"; SITE_NAME="${SITE_NAME//$'\r'/}"   # Environme
 # =============================================================================
 # 第 2 步：系统依赖
 # =============================================================================
-log "第 2/8 步 · 安装系统依赖（apt）……"
+progress 2 "安装系统依赖（apt）"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq \
+apt-get update -qq >>/tmp/blog-apt.log 2>&1 &
+_aptpid=$!
+while kill -0 "$_aptpid" 2>/dev/null; do printf '\r  %s⏳ apt-get update 进行中……%s' "$C_DIM" "$C_RESET"; sleep 1; done
+wait "$_aptpid" || { tail -n 20 /tmp/blog-apt.log >&2; die "apt-get update 失败，详见 /tmp/blog-apt.log"; }
+printf '\r%*s\r' 50 ''
+heartbeat_run "apt-get install" /tmp/blog-apt.log apt-get install -y -qq \
   ca-certificates curl git openssl sqlite3 sudo \
   build-essential pkg-config libssl-dev \
-  nginx certbot python3-certbot-nginx > /tmp/blog-apt.log 2>&1 \
+  nginx certbot python3-certbot-nginx \
   || { tail -n 20 /tmp/blog-apt.log >&2; die "apt 安装失败，详见 /tmp/blog-apt.log"; }
 ok "系统依赖就绪"
 
 # =============================================================================
 # 第 3 步：Rust 工具链
 # =============================================================================
-log "第 3/8 步 · 检查 Rust 工具链……"
+progress 3 "检查 / 安装 Rust 工具链"
 if ! command -v cargo >/dev/null 2>&1 && [[ ! -x "$HOME/.cargo/bin/cargo" ]]; then
   log "未检测到 cargo，正在通过 rustup 安装（stable, minimal）……"
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
@@ -284,7 +394,7 @@ ok "Rust: $($CARGO_BIN --version)"
 # =============================================================================
 # 第 4 步：拉取源码
 # =============================================================================
-log "第 4/8 步 · 拉取源码（${REPO_URL}）……"
+progress 4 "拉取源码（${REPO_URL}）"
 if [[ -d "${INSTALL_DIR}/.git" ]]; then
   git -C "$INSTALL_DIR" fetch --depth 1 origin main
   git -C "$INSTALL_DIR" reset --hard origin/main
@@ -298,9 +408,10 @@ fi
 # =============================================================================
 # 第 5 步：编译后端
 # =============================================================================
-log "第 5/8 步 · 编译 Rust 后端（release，首次约 3~8 分钟）……"
+progress 5 "编译 Rust 后端（release，首次约 3~8 分钟）"
 mkdir -p "$INSTALL_DIR/target"
-(cd "$INSTALL_DIR/backend" && "$CARGO_BIN" build --release --locked 2>/tmp/blog-cargo.log || "$CARGO_BIN" build --release 2>>/tmp/blog-cargo.log) \
+: > /tmp/blog-cargo.log
+heartbeat_run "cargo build --release" /tmp/blog-cargo.log bash -c 'cd "$1" && "$2" build --release --locked 2>>/tmp/blog-cargo.log || "$2" build --release' _ "$INSTALL_DIR/backend" "$CARGO_BIN" \
   || { tail -n 30 /tmp/blog-cargo.log >&2; die "cargo build 失败，详见 /tmp/blog-cargo.log"; }
 cp "$INSTALL_DIR/backend/target/release/blog-backend" "$BIN_PATH"
 chmod 755 "$BIN_PATH"
@@ -309,7 +420,7 @@ ok "后端已编译并安装到 ${BIN_PATH}"
 # =============================================================================
 # 第 6 步：用户、目录、配置文件（幂等）
 # =============================================================================
-log "第 6/8 步 · 写入用户与配置……"
+progress 6 "写入用户与配置"
 if ! id "$APP_USER" >/dev/null 2>&1; then
   useradd --system --no-create-home --shell /usr/sbin/nologin --user-group "$APP_USER"
   ok "已创建系统用户 ${APP_USER}"
@@ -376,7 +487,7 @@ ok "已安装域名应用助手 /usr/local/bin/blog-domain-apply（sudoers 白�
 # =============================================================================
 # 第 7 步：systemd 单元
 # =============================================================================
-log "第 7/8 步 · 配置 systemd 服务……"
+progress 7 "配置 systemd 服务"
 cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
 [Unit]
 Description=Self-hosted Blog (Rust + SQLite)
@@ -428,7 +539,7 @@ fi
 # =============================================================================
 # 第 8 步：Nginx 反代 + HTTPS
 # =============================================================================
-log "第 8/8 步 · 配置 Nginx 反向代理……"
+progress 8 "配置 Nginx 反向代理 / HTTPS"
 SKIP_NGINX_WRITE=0
 
 write_nginx_http_block() {
@@ -572,7 +683,8 @@ if [[ -n "$GENERATED_PASSWORD" || -n "${RESET_PW:-}" ]]; then
 fi
 
 echo
-log "${C_GREEN}${C_BOLD}部署完成！${C_RESET}"
+progress 8 "完成"
+log "${C_GREEN}${C_BOLD}部署完成！${C_RESET}（模式：$(case "$DEPLOY_MODE" in fresh) echo "全新安装";; update) echo "更新（保留数据）";; *) echo "重装后全新安装";; esac)）"
 echo "  ${C_BOLD}博客前台${C_RESET}   ${PUBLIC_BASE_URL}/"
 echo "  ${C_BOLD}管理员面板${C_RESET} ${PUBLIC_BASE_URL}/admin"
 [[ -n "$GENERATED_PASSWORD" ]] && echo "  ${C_BOLD}管理员密码${C_RESET} ${C_YELLOW}${GENERATED_PASSWORD}${C_RESET}  (已保存到 ${CRED_FILE})"
