@@ -1,5 +1,5 @@
 /**
- * 博客前台 · 共享上下文（主题 / 后端探测 / DEMO 回落 / 通用 UI）
+ * 博客前台 · 共享上下文（主题 / 后端探测 / 通用 UI）
  */
 
 import { apiHealth } from '../../shared/api.js';
@@ -38,12 +38,3 @@ if (fab) {
 }
 
 export const page = document.body.dataset.page;
-
-/* 后端可用性探测（上面 /api/health 已探测过，直接复用） */
-export const DEMO = !HEALTH;
-const demoBanner = document.getElementById('demoBanner');
-if (DEMO && demoBanner) {
-  demoBanner.hidden = false;
-  document.getElementById('demoBannerClose')
-    ?.addEventListener('click', () => { demoBanner.hidden = true; });
-}

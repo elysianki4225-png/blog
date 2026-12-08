@@ -131,10 +131,12 @@ func (h *Handler) rowsToSummaries(rows []postRow) ([]PostSummary, error) {
 
 // Health GET /api/health
 func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Blog-Backend", "go")
 	s := settings.Load(h.DB, settings.Fallbacks{SiteName: h.Cfg.SiteName, SiteAccent: h.Cfg.SiteAccent})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":    "ok",
 		"service":   "blog-backend",
+		"backend":   "go",
 		"version":   "0.1.0",
 		"site_name": s.SiteName,
 		"accent":    s.SiteAccent,

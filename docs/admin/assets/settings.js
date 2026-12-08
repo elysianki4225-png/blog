@@ -4,9 +4,7 @@
 
 import { api, escapeHtml, API_BASE } from '../../shared/api.js';
 import { showSnackbar, confirmDialog, initSite } from '../../shared/ui.js';
-import {
-  DEMO, $, loadDemoSettings, saveDemoSettings, DEMO_DOMAIN_DEFAULTS,
-} from './context.js';
+import { $ } from './context.js';
 import {
   accentDraft, siteDraft, setSiteDraft, setAccentDraft, renderSwatches,
   setStoragePill, syncStorageFields, applyAccentEverywhere,
@@ -29,11 +27,7 @@ $('passwordForm').addEventListener('submit', async (e) => {
     return;
   }
   try {
-    if (DEMO) {
-      if (!current) { showSnackbar('请输入当前密码'); return; }
-    } else {
-      await api('/api/admin/password', { method: 'POST', body: { current, next } });
-    }
+    await api('/api/admin/password', { method: 'POST', body: { current, next } });
     form.reset();
     showSnackbar('密码已更新');
   } catch (err) {
@@ -60,11 +54,7 @@ $('siteForm')?.addEventListener('submit', async (e) => {
   const siteName = $('siteNameInput').value.trim();
   if (!siteName) { showSnackbar('站点名不能为空'); return; }
   try {
-    if (DEMO) {
-      saveDemoSettings({ site_name: siteName, accent: accentDraft });
-    } else {
-      await api('/api/admin/settings', { method: 'PUT', body: { site_name: siteName, accent: accentDraft } });
-    }
+    await api('/api/admin/settings', { method: 'PUT', body: { site_name: siteName, accent: accentDraft } });
     document.querySelectorAll('[data-site-name]').forEach((el) => { el.textContent = siteName; });
     document.title = `${siteName} · 管理后台`;
     showSnackbar('站点设置已保存');
@@ -98,21 +88,12 @@ async function saveStorageSettings() {
   }
   if (mode === 'telegram' && !chat) { showSnackbar('请填写 Chat ID'); return false; }
   try {
-    if (DEMO) {
-      const patch = { storage_mode: mode, tg_chat_id: chat };
-      if (token) patch.tg_bot_token = token;
-      const saved = saveDemoSettings(patch);
-      siteDraft.tg_bot_token_set = Boolean(saved.tg_bot_token);
-      siteDraft.tg_chat_id = saved.tg_chat_id;
-      siteDraft.storage_mode = mode;
-    } else {
-      const body = { storage_mode: mode, tg_chat_id: chat };
-      if (token) body.tg_bot_token = token;
-      const saved = await api('/api/admin/settings', { method: 'PUT', body });
-      setSiteDraft({ ...siteDraft, storage_mode: saved.storage_mode, tg_chat_id: saved.tg_chat_id, tg_bot_token_set: saved.tg_bot_token_set });
-      $('tgTokenInput').value = '';
-      $('tgTokenInput').placeholder = saved.tg_bot_token_set ? `已保存（${saved.tg_bot_token_hint}）` : '123456789:AA-…';
-    }
+    const body = { storage_mode: mode, tg_chat_id: chat };
+    if (token) body.tg_bot_token = token;
+    const saved = await api('/api/admin/settings', { method: 'PUT', body });
+    setSiteDraft({ ...siteDraft, storage_mode: saved.storage_mode, tg_chat_id: saved.tg_chat_id, tg_bot_token_set: saved.tg_bot_token_set });
+    $('tgTokenInput').value = '';
+    $('tgTokenInput').placeholder = saved.tg_bot_token_set ? `已保存（${saved.tg_bot_token_hint}）` : '123456789:AA-…';
     setStoragePill(mode);
     showSnackbar('存储设置已保存');
     return true;
@@ -143,13 +124,6 @@ async function testTelegram(tokenId, chatId, resultId) {
   result.textContent = '连接中…';
   result.className = 'small';
   try {
-    if (DEMO) {
-      await new Promise((r) => setTimeout(r, 650));
-      if (!chat) throw new Error('请先填写 Chat ID');
-      result.textContent = '已连接 @demo_blog_bot（预览数据）';
-      result.classList.add('ok');
-      return;
-    }
     const body = {};
     if (token) body.tgBotToken = token;
     if (chat) body.tgChatId = chat;
@@ -317,38 +291,14 @@ function fillDomainForm(s, result) {
   renderDomainResult(result);
 }
 export async function loadDomain() {
-  if (DEMO) {
-    fillDomainForm(JSON.parse(JSON.stringify(DEMO_DOMAIN_DEFAULTS.settings)), null);
-    $('domainDemoNote').hidden = false;
-    return;
-  }
   try {
     const data = await api('/api/admin/domain');
     fillDomainForm(data.settings, data.result || null);
-    $('domainDemoNote').hidden = true;
   } catch (err) {
     console.warn('域名配置加载失败', err);
   }
 }
-function demoNginxPreview(s) {
-  const block = (host, port, tls) => [
-    `server {`,
-    `    listen ${port}${tls ? ' ssl' : ''};`,
-    `    server_name ${host || 'blog.example.com'};`,
-    `    client_max_body_size 16m;`,
-    tls ? `    ssl_certificate     /var/lib/blog/certs/…pem;\n    ssl_certificate_key /var/lib/blog/certs/….key;` : '',
-    `    location / { proxy_pass http://127.0.0.1:8080; }`,
-    `}`,
-  ].filter(Boolean).join('\n');
-  if (s.cdn === 'none') return `# 直连模式（Let's Encrypt）\n${block(s.userHost, 443, true)}\n\n# HTTP → HTTPS 跳转\nserver { listen 80; server_name ${s.userHost || 'blog.example.com'}; location / { return 301 https://$host$request_uri; } }`;
-  const https = s.sslMode !== 'flexible';
-  const lines = [`# CDN：${s.cdnName || s.cdn} · ${s.sslMode}`, block(s.userHost, https ? s.cfHttpsPort : s.cfHttpPort, https)];
-  if (s.adminHost) lines.push('', `# 管理端：${s.adminHost}`, block(s.adminHost, https ? (s.adminOrigin?.cfHttpsPort ?? s.cfHttpsPort) : (s.adminOrigin?.cfHttpPort ?? s.cfHttpPort), https));
-  return lines.join('\n');
-}
-
 $('domainSaveBtn')?.addEventListener('click', async () => {
-  if (DEMO) { showSnackbar('预览环境不能保存域名配置（需真实服务器）'); return; }
   try {
     const data = await api('/api/admin/domain', { method: 'PUT', body: collectDomainForm() });
     renderDomainWarnings(data.warnings);
@@ -361,20 +311,15 @@ $('domainPreviewBtn')?.addEventListener('click', async () => {
   const pre = domainEls.preview;
   try {
     const s = collectDomainForm();
-    if (DEMO) {
-      pre.textContent = demoNginxPreview(s);
-    } else {
-      const data = await api('/api/admin/domain/preview', { method: 'POST', body: s });
-      pre.textContent = data.nginx;
-      renderDomainWarnings(data.warnings);
-    }
+    const data = await api('/api/admin/domain/preview', { method: 'POST', body: s });
+    pre.textContent = data.nginx;
+    renderDomainWarnings(data.warnings);
     pre.hidden = false;
   } catch (err) {
     showSnackbar(`预览失败：${err.message}`);
   }
 });
 $('domainApplyBtn')?.addEventListener('click', async () => {
-  if (DEMO) { showSnackbar('预览环境不能应用域名配置（需真实服务器）'); return; }
   let certs, body;
   try {
     certs = collectCerts();
@@ -463,7 +408,6 @@ $('profileAvatarClear')?.addEventListener('click', () => {
 });
 
 $('profileAvatarPick')?.addEventListener('click', () => {
-  if (DEMO) { showSnackbar('预览模式不支持上传，可直接填图片 URL'); return; }
   $('profileAvatarFile')?.click();
 });
 
@@ -504,14 +448,10 @@ $('profileSaveBtn')?.addEventListener('click', async () => {
     return;
   }
   try {
-    if (DEMO) {
-      saveDemoSettings({ profile_name: name, profile_bio: bio, profile_avatar_url: url });
-    } else {
-      await api('/api/admin/settings', {
-        method: 'PUT',
-        body: { profile_name: name, profile_bio: bio, profile_avatar_url: url },
-      });
-    }
+    await api('/api/admin/settings', {
+      method: 'PUT',
+      body: { profile_name: name, profile_bio: bio, profile_avatar_url: url },
+    });
     showProfileError(null);
     refreshProfilePreview();
     showSnackbar('个人资料已保存');
@@ -576,13 +516,7 @@ $('socialSaveBtn')?.addEventListener('click', async () => {
     body[`social_${key}_on`] = ons[key];
   }
   try {
-    if (DEMO) {
-      saveDemoSettings({
-        socials: Object.fromEntries(SOCIAL_KEYS.map((k) => [k, { url: urls[k], on: ons[k] }])),
-      });
-    } else {
-      await api('/api/admin/settings', { method: 'PUT', body });
-    }
+    await api('/api/admin/settings', { method: 'PUT', body });
     hideError();
     showSnackbar('社交链接已保存');
   } catch (err) {
@@ -669,12 +603,6 @@ function renderProxyStatus(status, probe) {
 
 async function refreshTgProxy() {
   const e = tgProxyEls();
-  if (DEMO) {
-    e.net.textContent = '预览模式'; e.net.className = 'tg-badge warn';
-    e.direct.textContent = '预览模式'; e.direct.className = 'tg-badge warn';
-    e.proxy.textContent = '预览模式'; e.proxy.className = 'tg-badge warn';
-    return;
-  }
   try {
     const status = await api('/api/admin/tg-proxy');
     let probe = null;
@@ -691,7 +619,6 @@ for (const r of document.querySelectorAll('input[name="tgProxyMode"]')) {
 }
 
 $('tgProxyProbeBtn')?.addEventListener('click', async () => {
-  if (DEMO) return;
   const btn = $('tgProxyProbeBtn');
   btn.disabled = true;
   try {
@@ -707,7 +634,6 @@ $('tgProxyProbeBtn')?.addEventListener('click', async () => {
 });
 
 $('tgProxySaveBtn')?.addEventListener('click', async () => {
-  if (DEMO) { showSnackbar('预览模式不支持保存代理'); return; }
   const e = tgProxyEls();
   const mode = proxyModeNow();
   const url = e.url.value.trim();
@@ -735,7 +661,6 @@ $('tgProxyBannerDismiss')?.addEventListener('click', () => {
 });
 
 $('xrayInstallBtn')?.addEventListener('click', async () => {
-  if (DEMO) { showSnackbar('预览模式不支持安装 Xray'); return; }
   const e = tgProxyEls();
   const uri = e.xrayUpstream.value.trim();
   if (!uri) { e.xrayNote.textContent = '请粘贴境外节点分享链接（vless:// 或 vmess://）'; return; }
@@ -759,7 +684,6 @@ $('xrayInstallBtn')?.addEventListener('click', async () => {
 });
 
 $('xrayUninstallBtn')?.addEventListener('click', async () => {
-  if (DEMO) { showSnackbar('预览模式不支持卸载 Xray'); return; }
   const ok = await confirmDialog({
     title: '卸载 Xray？',
     message: '将停用并删除 /usr/local/bin/xray、/usr/local/etc/xray/config.json 与 xray.service 单元；如果当前代理是 Xray，会一并切回直连。不影响其它配置。',
@@ -781,9 +705,7 @@ $('xrayUninstallBtn')?.addEventListener('click', async () => {
    ================================================================ */
 export async function loadSiteAndAccent() {
   try {
-    const s = DEMO
-      ? loadDemoSettings()
-      : await api('/api/admin/settings');
+    const s = await api('/api/admin/settings');
     setSiteDraft({
       site_name: s.site_name,
       storage_mode: s.storage_mode,

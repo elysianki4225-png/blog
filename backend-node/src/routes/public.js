@@ -59,10 +59,12 @@ function settingsFallbacks(app) {
 // ---------- 元数据 ----------
 
 export function health(ctx) {
+  ctx.res.setHeader('X-Blog-Backend', 'node');
   const s = loadSettings(settingsFallbacks(ctx.app));
   writeJSON(ctx.res, 200, {
     status: 'ok',
     service: 'blog-backend',
+    backend: 'node',
     version: '0.1.0',
     site_name: s.siteName,
     accent: s.siteAccent,

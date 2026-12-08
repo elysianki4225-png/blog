@@ -3,15 +3,12 @@
  *
  * 用法：
  *   import { initLikeButtons } from '../../shared/likes.js';
- *   initLikeButtons({ demo: false, demoPosts: [] });
+ *   initLikeButtons();
  * 页面内按钮形如：<button class="like-btn" data-like-slug="my-post" data-like-count="12" aria-pressed="false">…</button>
  */
 
 import { api, ApiError } from './api.js';
 import { getFingerprint } from './fingerprint.js';
-
-const demoKey = 'blog_demo_likes';
-const demoLikedKey = 'blog_demo_liked';
 
 /** 不依赖 CSS.escape：遍历匹配 slug 的点赞按钮（页面上数量很少） */
 function findLikeButton(slug) {
@@ -21,23 +18,6 @@ function findLikeButton(slug) {
   return null;
 }
 
-function readDemoState() {
-  try {
-    return {
-      counts: JSON.parse(localStorage.getItem(demoKey) || '{}'),
-      liked: new Set(JSON.parse(localStorage.getItem(demoLikedKey) || '[]')),
-    };
-  } catch {
-    return { counts: {}, liked: new Set() };
-  }
-}
-function writeDemoState({ counts, liked }) {
-  try {
-    localStorage.setItem(demoKey, JSON.stringify(counts));
-    localStorage.setItem(demoLikedKey, JSON.stringify([...liked]));
-  } catch { /* 忽略 */ }
-}
-
 function renderButton(btn, count, liked) {
   btn.classList.toggle('liked', liked);
   btn.setAttribute('aria-pressed', liked ? 'true' : 'false');
@@ -45,26 +25,12 @@ function renderButton(btn, count, liked) {
   if (num) num.textContent = String(count);
 }
 
-async function fetchState(slug, demo) {
-  if (demo) {
-    const { counts, liked } = readDemoState();
-    return { count: counts[slug] ?? Number(findLikeButton(slug)?.dataset.likeCount || 0), liked: liked.has(slug) };
-  }
+async function fetchState(slug) {
   const fp = getFingerprint();
   return api(`/api/posts/${encodeURIComponent(slug)}/like?fp=${encodeURIComponent(fp)}`);
 }
 
-export async function toggleLike(slug, demo = false) {
-  if (demo) {
-    const state = readDemoState();
-    const liked = state.liked.has(slug);
-    const base = state.counts[slug] ?? Number(findLikeButton(slug)?.dataset.likeCount || 0);
-    const next = Math.max(0, base + (liked ? -1 : 1));
-    state.counts[slug] = next;
-    if (liked) state.liked.delete(slug); else state.liked.add(slug);
-    writeDemoState(state);
-    return { count: next, liked: !liked };
-  }
+export async function toggleLike(slug) {
   return api(`/api/posts/${encodeURIComponent(slug)}/like`, {
     method: 'POST',
     body: { fingerprint: getFingerprint() },
@@ -73,9 +39,8 @@ export async function toggleLike(slug, demo = false) {
 
 /**
  * 绑定页面内所有 [data-like-slug] 按钮（事件委托，适用于动态注入的卡片）。
- * @param {{ demo?: boolean }} options
  */
-export function initLikeButtons({ demo = false } = {}) {
+export function initLikeButtons() {
   // 首屏：批量回显
   const buttons = () => [...document.querySelectorAll('[data-like-slug]')];
   const seen = new Set();
@@ -85,7 +50,7 @@ export function initLikeButtons({ demo = false } = {}) {
       if (!slug || seen.has(btn)) continue;
       seen.add(btn);
       try {
-        const state = await fetchState(slug, demo);
+        const state = await fetchState(slug);
         btn.dataset.likeCount = String(state.count);
         renderButton(btn, state.count, state.liked);
       } catch (err) {
@@ -103,7 +68,7 @@ export function initLikeButtons({ demo = false } = {}) {
     if (!slug || btn.disabled) return;
     btn.disabled = true;
     try {
-      const next = await toggleLike(slug, demo);
+      const next = await toggleLike(slug);
       btn.dataset.likeCount = String(next.count);
       renderButton(btn, next.count, next.liked);
       btn.classList.remove('like-pop');

@@ -8,7 +8,7 @@
 
 import { api, escapeHtml } from '../../shared/api.js';
 import { showSnackbar } from '../../shared/ui.js';
-import { DEMO, $ } from './context.js';
+import { $ } from './context.js';
 
 /* ================================================================
    数据迁移（磁盘 ↔ Telegram）
@@ -42,16 +42,6 @@ const kindLabel = (kind) => ({
 
 async function loadMigrationStats() {
   if (!migrationStatsEl) return;
-  if (DEMO) {
-    $('statDiskMedia').textContent = '12';
-    $('statTgMedia').textContent = '0';
-    $('statPostMirror').textContent = '4 / 4';
-    $('statCache').textContent = '0 B';
-    if ($('statCacheCap')) $('statCacheCap').textContent = '自动';
-    if ($('statDiskFree')) $('statDiskFree').textContent = '—';
-    migrationPill.textContent = '磁盘';
-    return;
-  }
   try {
     const s = await api('/api/admin/storage/stats');
     $('statDiskMedia').textContent = String(s.disk_media);
@@ -78,7 +68,6 @@ async function loadMigrationStats() {
 
 async function loadMigrationJobs() {
   if (!migrationJobsEl) return [];
-  if (DEMO) { migrationJobsEl.innerHTML = ''; return []; }
   try {
     const { jobs } = await api('/api/admin/storage/jobs');
     migrationJobsEl.innerHTML = (jobs || []).slice(0, 5).map((j) => {
@@ -162,7 +151,6 @@ function preflightDialog(pf, kind) {
 }
 
 async function startMigration(kind) {
-  if (DEMO) { showSnackbar('预览模式：迁移只在真实部署的后台可用'); return; }
   let pf;
   try {
     pf = await api('/api/admin/storage/preflight', { method: 'POST', body: { kind } });

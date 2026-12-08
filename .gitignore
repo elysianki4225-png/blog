@@ -30,3 +30,4 @@ Thumbs.db
 
 # Node 后端依赖
 backend-node/node_modules/
+/qa/.tmp-data/

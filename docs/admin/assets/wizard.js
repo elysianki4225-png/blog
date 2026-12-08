@@ -4,7 +4,7 @@
 
 import { api } from '../../shared/api.js';
 import { showSnackbar } from '../../shared/ui.js';
-import { DEMO, $, saveDemoSettings } from './context.js';
+import { $ } from './context.js';
 import { accentDraft, setStoragePill, syncStorageFields } from './settings-state.js';
 
 /* ================================================================
@@ -80,11 +80,7 @@ $('wizardNextBtn')?.addEventListener('click', async () => {
     body.tg_chat_id = '';
   }
   try {
-    if (DEMO) {
-      saveDemoSettings(body);
-    } else {
-      await api('/api/admin/settings', { method: 'PUT', body });
-    }
+    await api('/api/admin/settings', { method: 'PUT', body });
     $('siteNameInput').value = name;
     document.querySelectorAll('[data-site-name]').forEach((el) => { el.textContent = name; });
     document.title = `${name} · 管理后台`;

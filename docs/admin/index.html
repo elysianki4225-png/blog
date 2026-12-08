@@ -163,15 +163,7 @@
       <a class="rail-btn" href="../" title="查看博客前台"><span class="rail-indicator"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14L21 3"/></svg></span><span>前台</span></a>
       <button class="rail-btn" data-theme-toggle aria-label="切换亮暗主题"><span class="rail-indicator"><svg data-theme-icon="moon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></span><svg data-theme-icon="sun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg><span>主题</span></button>
       <button class="rail-btn rail-danger" id="logoutBtnRail" title="退出登录"><span class="rail-indicator"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg></span><span>退出</span></button>
-    </nav>
-
-    <!-- 预览模式提示 -->
-    <div class="demo-banner admin-demo-banner" id="adminDemoBanner" hidden>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex:none"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>预览模式：GitHub Pages 静态演示，任何密码都能登录，数据不会保存</span>
-      <button class="icon-btn icon-btn-sm" id="adminDemoBannerClose" aria-label="关闭提示"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-    </div>
-
-    <!-- 内容区 -->
+    </nav><!-- 内容区 -->
     <main class="admin-content">
 
       <!-- ── 仪表盘 ── -->
@@ -551,10 +543,7 @@
           <!-- ── 域名与 CDN（Android 风格双滑动开关） ── -->
           <form class="card panel settings-card settings-card-wide" id="domainForm">
             <div class="panel-head"><h2>域名与 CDN</h2><span class="status-pill" id="domainStatusPill">直连</span></div>
-            <p class="muted small tight">与 n-ui 同款绑定模型：用户端 / 管理端可独立配置 CDN、回源端口、证书与防护策略。「保存配置」只落盘不重载；「应用更改」会校验 → 暂存证书 → 生成 Nginx → 测试并重载，任一步失败整体回滚。</p>
-            <p class="demo-only-note" id="domainDemoNote" hidden>GitHub Pages 演示环境没有服务器，无法应用域名配置（需在真实部署的后台操作）。</p>
-
-            <div class="form-grid two">
+            <p class="muted small tight">与 n-ui 同款绑定模型：用户端 / 管理端可独立配置 CDN、回源端口、证书与防护策略。「保存配置」只落盘不重载；「应用更改」会校验 → 暂存证书 → 生成 Nginx → 测试并重载，任一步失败整体回滚。</p><div class="form-grid two">
               <label class="field">
                 <span class="field-label">用户端域名（博客前台）</span>
                 <input class="field-input mono" id="userHostInput" placeholder="blog.example.com" autocomplete="off" spellcheck="false" />
@@ -775,7 +764,7 @@
             <div class="panel-head"><h2>关于</h2></div>
             <ul class="about-list">
               <li><span>站点名称</span><span data-site-name>博客</span></li>
-              <li><span>后端</span>Rust · axum · tokio · SQLite(WAL)</li>
+              <li><span>后端</span><span id="aboutBackend">Go / Node.js · SQLite(WAL)</span></li>
               <li><span>内容</span>AES-256-GCM 密文存储 · FTS5 全文索引</li>
               <li><span>前端</span>原生 HTML/CSS/JS · Material You (M3)</li>
               <li><span>版本</span>v0.2.0</li>

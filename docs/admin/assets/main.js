@@ -4,8 +4,8 @@
  */
 
 import { api } from '../../shared/api.js';
-import { DEMO, bus } from './context.js';
-import { initAuth, setAuth, setInsecureBanner, getDemoInsecure } from './auth.js';
+import { bus } from './context.js';
+import { initAuth, setAuth, setInsecureBanner } from './auth.js';
 import './nav.js'; // 侧栏导航绑定（副作用导入）
 import { refreshDashboard } from './dashboard.js';
 import { refreshPosts } from './posts.js';
@@ -26,12 +26,12 @@ async function enterApp() {
   await refreshAll();
   await initSettingsWorkbench().catch((e) => console.warn('设置工作台加载失败：', e));
   await refreshMigrationView().catch((e) => console.warn('迁移卡加载失败：', e));
-  // 无密码不安全横幅：依据 me.passwordless 决定是否持续显示（DEMO 按演示选择走）
+  // 无密码不安全横幅：依据 me.passwordless 决定是否持续显示
   try {
     const me = await api('/api/admin/me');
     setInsecureBanner(Boolean(me?.passwordless));
   } catch {
-    setInsecureBanner(DEMO ? getDemoInsecure() : false);
+    setInsecureBanner(false);
   }
 }
 
@@ -42,10 +42,6 @@ initAuth(enterApp);
 
 // 启动：已有会话直接进入后台；否则停在登录页
 (async function boot() {
-  if (DEMO) {
-    setAuth('out'); // 预览模式：停在登录页，任意密码即可进入
-    return;
-  }
   try {
     await api('/api/admin/me');
     await enterApp();

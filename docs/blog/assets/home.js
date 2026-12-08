@@ -3,9 +3,9 @@
  */
 
 import { escapeHtml } from '../../shared/api.js';
-import { revealOnScroll } from '../../shared/ui.js';
+import { revealOnScroll, showSnackbar } from '../../shared/ui.js';
 import { initLikeButtons } from '../../shared/likes.js';
-import { page, DEMO } from './context.js';
+import { page } from './context.js';
 import { fetchPosts, fetchCategories, fetchArchive, fetchTags } from './data.js';
 import { cardHtml, skeletonCards } from './cards.js';
 
@@ -218,7 +218,7 @@ if (page === 'home') {
   loadMoreBtn.addEventListener('click', () => load({ append: true }));
 
   /* 点赞（事件委托，hydrate 在每次 load 后调用） */
-  const likes = initLikeButtons({ demo: DEMO });
+  const likes = initLikeButtons();
 
   syncSortSwitch();
   await refreshTagChips();

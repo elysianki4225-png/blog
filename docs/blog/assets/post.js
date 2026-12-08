@@ -6,7 +6,7 @@ import { api, escapeHtml, formatDate, readingTime } from '../../shared/api.js';
 import { showSnackbar, revealOnScroll, initSite } from '../../shared/ui.js';
 import { initLikeButtons } from '../../shared/likes.js';
 import { applyPostEffects } from '../../shared/effects.js';
-import { HEALTH, page, DEMO } from './context.js';
+import { HEALTH, page } from './context.js';
 import { fetchPost, fetchPosts } from './data.js';
 
 /* ================= 文章详情页 ================= */
@@ -34,9 +34,7 @@ if (page === 'post') {
     try {
       const post = await fetchPost(slug);
       renderPost(post);
-      if (!DEMO) {
-        api(`/api/posts/${encodeURIComponent(slug)}/view`, { method: 'POST' }).catch(() => {});
-      }
+      api(`/api/posts/${encodeURIComponent(slug)}/view`, { method: 'POST' }).catch(() => {});
     } catch (err) {
       console.error('文章加载失败', err);
       errorBox.hidden = false;
@@ -74,7 +72,7 @@ if (page === 'post') {
     try { applyPostEffects(post); } catch (e) { console.warn('特效加载失败', e); }
     updateProgress();
     renderPostNav(slug);
-    initLikeButtons({ demo: DEMO });
+    initLikeButtons();
   }
 
   /* 代码块复制按钮 */

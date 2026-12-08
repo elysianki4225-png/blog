@@ -6,8 +6,7 @@ import {
   api, escapeHtml, API_BASE,
 } from '../../shared/api.js';
 import { showSnackbar, confirmDialog } from '../../shared/ui.js';
-import { DEMO, $, demoStore, bus } from './context.js';
-import { DEMO_POSTS } from '../../shared/demo-data.js';
+import { $, bus } from './context.js';
 import { goSection } from './nav.js';
 import { listState } from './posts.js';
 
@@ -31,13 +30,8 @@ const fieldPublished = $('fieldPublished');
 export async function refreshCategoryOptions() {
   if (!categoryOptions) return;
   try {
-    let names = [];
-    if (DEMO) {
-      names = [...new Set(DEMO_POSTS.map((p) => p.category).filter(Boolean))];
-    } else {
-      const { categories } = await api('/api/admin/categories');
-      names = (categories || []).map((c) => c.name);
-    }
+    const { categories } = await api('/api/admin/categories');
+    const names = (categories || []).map((c) => c.name);
     categoryOptions.innerHTML = names.map((n) => `<option value="${escapeHtml(n)}"></option>`).join('');
   } catch (err) {
     console.warn('分类列表加载失败', err);
@@ -92,13 +86,8 @@ export async function openEditor(id) {
   resetEditor();
   try {
     let post;
-    if (DEMO) {
-      post = demoStore.get(id);
-      if (!post) throw new Error('文章不存在');
-      post = { category: null, effect_preset: '', effect_css: '', effect_js: '', ...post };
-    } else {
-      post = await api(`/api/admin/posts/${id}`);
-    }
+    post = await api(`/api/admin/posts/${id}`);
+    post = { category: null, effect_preset: '', effect_css: '', effect_js: '', ...post };
     editorState.editingId = id;
     editorState.slugTouched = true; // 编辑已有文章时不覆盖 slug
     fieldTitle.value = post.title;
@@ -188,9 +177,7 @@ async function renderPreview() {
     return;
   }
   try {
-    const html = DEMO
-      ? miniMarkdown(md)
-      : (await api('/api/admin/preview', { method: 'POST', body: { content_md: md } })).html;
+    const html = (await api('/api/admin/preview', { method: 'POST', body: { content_md: md } })).html;
     previewBody.innerHTML = html;
     previewBody.hidden = false;
     previewPlaceholder.hidden = true;
@@ -229,11 +216,7 @@ async function submitEditor({ forceDraft = false } = {}) {
   };
   try {
     let result;
-    if (DEMO) {
-      result = editorState.editingId
-        ? demoStore.update(editorState.editingId, payload)
-        : demoStore.create(payload);
-    } else if (editorState.editingId) {
+    if (editorState.editingId) {
       result = await api(`/api/admin/posts/${editorState.editingId}`, { method: 'PUT', body: payload });
     } else {
       result = await api('/api/admin/posts', { method: 'POST', body: payload });
@@ -270,8 +253,7 @@ deletePostBtn.addEventListener('click', async () => {
   });
   if (!ok) return;
   try {
-    if (DEMO) demoStore.remove(editorState.editingId);
-    else await api(`/api/admin/posts/${editorState.editingId}`, { method: 'DELETE' });
+    await api(`/api/admin/posts/${editorState.editingId}`, { method: 'DELETE' });
     setDirty(false);
     showSnackbar('已删除');
     resetEditor();
@@ -461,25 +443,6 @@ function bindMediaUpload({ input, kind }) {
     const markdownFor = (url) => isVideo
       ? `\n<video controls playsinline preload="metadata" src="${url}"></video>\n`
       : `![${alt}](${url})`;
-
-    if (DEMO) {
-      if (file.size > maxBytes) {
-        // 预览模式同样走一遍拦截文案，保证演示与线上一致
-        handleOversizeMedia(file, isVideo).then((target) => {
-          if (!target) return;
-          const reader = new FileReader();
-          reader.onload = () => insertMarkdownAtCursor(markdownFor(reader.result));
-          reader.onerror = () => showSnackbar('读取文件失败');
-          reader.readAsDataURL(target);
-        });
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => insertMarkdownAtCursor(markdownFor(reader.result));
-      reader.onerror = () => showSnackbar('读取文件失败');
-      reader.readAsDataURL(file);
-      return;
-    }
 
     void (async () => {
       let target = file;

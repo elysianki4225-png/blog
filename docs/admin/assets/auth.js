@@ -4,21 +4,13 @@
 
 import { api } from '../../shared/api.js';
 import { showSnackbar, confirmDialog } from '../../shared/ui.js';
-import { DEMO, $, body } from './context.js';
+import { $, body } from './context.js';
 import { initPasskeyLogin } from './passkeys.js';
 
 export function setAuth(state) {
   body.dataset.auth = state;
   $('appView').hidden = state !== 'in';
   $('loginView').hidden = state === 'in';
-}
-
-/** 预览（DEMO）模式下的“不安全”演示状态：
- *  ① 选了「不设密码直接进入」→ true（横幅持续显示）
- *  ② 选了「自动生成密码」或手动设置后 → false */
-let demoOpenInsecure = false;
-export function getDemoInsecure() {
-  return demoOpenInsecure;
 }
 
 const loginForm = $('loginForm');
@@ -38,9 +30,7 @@ function showLoginError(message) {
 }
 
 export async function logout() {
-  if (!DEMO) {
-    try { await api('/api/admin/logout', { method: 'POST' }); } catch { /* 忽略：本地直接退出 */ }
-  }
+  try { await api('/api/admin/logout', { method: 'POST' }); } catch { /* 忽略：本地直接退出 */ }
   setAuth('out');
   showSnackbar('已退出登录');
 }
@@ -84,20 +74,12 @@ function setSetPasswordError(message) {
 
 /** 调用登录（无密码通道下密码字段可以为空） */
 async function loginWith(password) {
-  if (!DEMO) {
-    await api('/api/admin/login', { method: 'POST', body: { password } });
-  }
+  await api('/api/admin/login', { method: 'POST', body: { password } });
   passwordInput.value = '';
 }
 
-/** 登录页：探测是否首次进入（无密码通道），决定展示双选项还是经典表单；
- *  预览（DEMO）模式固定展示双选项（与真实“全新安装首次进入”体验一致） */
+/** 登录页：探测是否首次进入（无密码通道），决定展示双选项还是经典表单 */
 async function bootstrapFirstRun() {
-  if (DEMO) {
-    if (firstRunBlock) firstRunBlock.hidden = false;
-    loginForm.classList.add('login-form-collapsed');
-    return;
-  }
   try {
     const res = await api('/api/admin/first-run');
     const passwordless = Boolean(res?.passwordless);
@@ -121,9 +103,7 @@ export function initAuth(onEnterApp) {
   loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const password = passwordInput.value;
-    if (!password && DEMO) {
-      // 预览模式任意密码可进
-    } else if (!password) {
+    if (!password) {
       showLoginError('请输入密码，或在上方选择首次进入方式');
       return;
     }
@@ -162,13 +142,6 @@ export function initAuth(onEnterApp) {
       danger: true,
     });
     if (!ok) return;
-    if (DEMO) {
-      demoOpenInsecure = true;
-      await loginWith('');
-      await onEnterApp();
-      showSnackbar('演示模式：已进入（无密码模式）——横幅可在设置里补设密码后关闭');
-      return;
-    }
     try {
       await api('/api/admin/setup-first', { method: 'POST', body: { mode: 'open' } });
       await loginWith('');
@@ -179,14 +152,8 @@ export function initAuth(onEnterApp) {
     }
   });
 
-  // ② 自动生成密码：生成 → 展示一次 → 确认进入（DEMO 用演示密码，不请求后端）
+  // ② 自动生成密码：生成 → 展示一次 → 确认进入
   $('firstRunGenerateBtn')?.addEventListener('click', async () => {
-    if (DEMO) {
-      $('generatedPasswordValue').textContent = 'preview-only-demo-password-2026';
-      generatedDialog.hidden = false;
-      document.body.style.overflow = 'hidden';
-      return;
-    }
     try {
       const res = await api('/api/admin/setup-first', { method: 'POST', body: { mode: 'generate' } });
       const pw = res?.password || '';
@@ -214,7 +181,6 @@ export function initAuth(onEnterApp) {
   });
   $('generatedPasswordDoneBtn')?.addEventListener('click', async () => {
     const pw = $('generatedPasswordValue').textContent.trim();
-    demoOpenInsecure = false;
     generatedDialog.hidden = true;
     document.body.style.overflow = '';
     try {
@@ -245,10 +211,7 @@ export function initAuth(onEnterApp) {
     if (pw !== confirm.value) { setSetPasswordError('两次输入的密码不一致'); return; }
     $('setPasswordSubmitBtn').disabled = true;
     try {
-      if (!DEMO) {
-        await api('/api/admin/setup-first', { method: 'POST', body: { mode: 'set', password: pw } });
-      }
-      demoOpenInsecure = false;
+      await api('/api/admin/setup-first', { method: 'POST', body: { mode: 'set', password: pw } });
       closeSetPasswordModal();
       setInsecureBanner(false);
       showSnackbar('管理员密码已设置，不安全横幅已关闭');

@@ -3,29 +3,16 @@
  *
  * - /api/health 带回 profile（name/bio/avatar_url）；名字/简介为空时回落：
  *   名字 = 站点名（或「我的博客」），简介 = 默认占位，头像 = 首字渐变圆。
- * - 统计：有后端 → GET /api/stats；纯静态 DEMO → 从内置演示数据估算。
+ * - 统计：GET /api/stats。
  */
 
 import { api } from './api.js';
-import { DEMO_POSTS } from './demo-data.js';
 
 const DEFAULT_BIO = '这个博主很懒，什么都没写';
 
-/** 从 health 提取资料（含缺省回落）；health 为 null 时尝试读 DEMO 本地保存的设置 */
+/** 从 health 提取资料（含缺省回落） */
 export function profileFrom(health) {
-  let p = health && health.profile && typeof health.profile === 'object' ? health.profile : null;
-  if (!p && !health) {
-    try {
-      const saved = JSON.parse(localStorage.getItem('blog-demo-settings-v1') || 'null');
-      if (saved) {
-        p = {
-          name: saved.profile_name,
-          bio: saved.profile_bio,
-          avatar_url: saved.profile_avatar_url,
-        };
-      }
-    } catch { /* 忽略 */ }
-  }
+  const p = health && health.profile && typeof health.profile === 'object' ? health.profile : null;
   const siteName = (health && health.site_name) || '我的博客';
   return {
     name: ((p && p.name) || '').trim() || siteName,
@@ -59,13 +46,6 @@ export function renderAvatarInto(el, profile) {
   }
 }
 
-function demoStats() {
-  const posts = DEMO_POSTS.length;
-  const tags = new Set(DEMO_POSTS.flatMap((p) => p.tags || [])).size;
-  const categories = new Set(DEMO_POSTS.map((p) => p.category).filter(Boolean)).size;
-  return { posts, tags, categories };
-}
-
 /** 初始化：填充 [data-profile-*] 与 [data-stat] 元素（两页通用，幂等） */
 export async function initProfileUI(health) {
   const profile = profileFrom(health);
@@ -77,7 +57,7 @@ export async function initProfileUI(health) {
   if (health) {
     try { stats = await api('/api/stats'); } catch { stats = null; }
   }
-  if (!stats || typeof stats.posts !== 'number') stats = demoStats();
+  if (!stats || typeof stats.posts !== 'number') stats = { posts: 0, tags: 0, categories: 0 };
   for (const key of ['posts', 'tags', 'categories']) {
     document.querySelectorAll(`[data-stat="${key}"]`).forEach((el) => { el.textContent = String(stats[key] ?? 0); });
   }

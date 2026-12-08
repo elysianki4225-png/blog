@@ -3,10 +3,9 @@
  */
 
 import { api, escapeHtml } from '../../shared/api.js';
-import { DEMO, $, demoStore, statusChip, shortDate } from './context.js';
+import { $, statusChip, shortDate } from './context.js';
 
 async function loadStats() {
-  if (DEMO) return demoStore.stats();
   return api('/api/admin/stats');
 }
 
