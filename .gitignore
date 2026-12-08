@@ -17,3 +17,8 @@ Thumbs.db
 .vscode/
 *.swp
 /target/
+
+# QA harness（jsdom + esbuild）
+/qa/node_modules/
+/qa/bundle-blog.js
+/qa/bundle-admin.js
