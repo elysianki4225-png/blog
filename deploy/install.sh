@@ -562,9 +562,10 @@ if [[ -n "$OPT_NAME" ]]; then
   SITE_NAME="$OPT_NAME"
 elif [[ -n "$STATE_NAME" ]]; then
   SITE_NAME="$STATE_NAME"
-  ok "沿用上次部署的站点名: ${SITE_NAME}（需要更换请显式传 --name）"
+  ok "沿用上次部署的站点名: ${SITE_NAME}（需要更换请显式传 --name 或在管理面板→设置中修改）"
 else
-  SITE_NAME="$(ask_text '博客的名字是' '我的博客')"
+  SITE_NAME="我的博客"
+  log "站点名: ${SITE_NAME}（可在管理员面板 → 设置 中修改，安装时不再询问）"
 fi
 SITE_NAME="${SITE_NAME//$'\n'/}"; SITE_NAME="${SITE_NAME//$'\r'/}"   # EnvironmentFile 不允许换行
 [[ -n "$SITE_NAME" ]] || SITE_NAME="我的博客"
