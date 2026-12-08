@@ -604,6 +604,39 @@ elif [[ ! -f "$ENV_FILE" ]]; then
   fi
 fi
 
+# =============================================================================
+# 网络探测（仅提示，不改变安装行为）：服务器是否位于中国大陆 + Telegram 直连是否可达
+#   结果写入 blog.env 的 BLOG_TG_NETWORK / BLOG_TG_DIRECT，供管理面板「Telegram 代理」卡片提示；
+#   绝不阻断安装，也不自动安装/配置任何代理。
+# =============================================================================
+BLOG_TG_NETWORK=unknown
+BLOG_TG_DIRECT=unknown
+for geo_url in "https://ipinfo.io/json" "https://ipwho.is/json" "http://ip-api.com/json/?fields=countryCode"; do
+  geo_body="$(curl -fsS -m 4 "$geo_url" 2>/dev/null || true)"
+  [[ -n "$geo_body" ]] || continue
+  geo_code="$(printf '%s' "$geo_body" | grep -oE '"(country|country_code|countryCode)"[[:space:]]*:[[:space:]]*"[A-Za-z]{2}"' | head -1 | grep -oE '[A-Za-z]{2}"$' | tr -d '"' | tr 'a-z' 'A-Z' || true)"
+  if [[ -n "$geo_code" ]]; then
+    if [[ "$geo_code" == "CN" ]]; then BLOG_TG_NETWORK=cn; else BLOG_TG_NETWORK=intl; fi
+    log "服务器位置探测：${geo_code}（来源 ${geo_url}）→ ${BLOG_TG_NETWORK}"
+    break
+  fi
+done
+if [[ "$BLOG_TG_NETWORK" == "unknown" ]]; then
+  warn "服务器位置自动检测失败（三个探测源都不可达），将按「未知」处理"
+fi
+tg_code="$(curl -sS -o /dev/null -w '%{http_code}' -m 5 https://api.telegram.org/ 2>/dev/null || echo 000)"
+if [[ "$tg_code" != "000" && -n "$tg_code" ]]; then
+  BLOG_TG_DIRECT=ok
+  log "Telegram 直连检测：可达（HTTP ${tg_code}）"
+else
+  BLOG_TG_DIRECT=fail
+  warn "Telegram 直连检测：不可达（api.telegram.org 无法连通）"
+fi
+if [[ "$BLOG_TG_NETWORK" == "cn" || "$BLOG_TG_DIRECT" == "fail" ]]; then
+  printf '%s
+'     "⚠ 网络提示（不影响安装）："     "  检测到服务器位于中国大陆，或 Telegram 直连不通。"     "  如需 Telegram 存储 / 通知，请在安装完成后到："     "  管理面板 → 设置 →「Telegram 代理」配置 SOCKS5/HTTP 代理，"     "  或填入境外节点安装 Xray（仅供保障自己博客与 TG 的通信；注意当地法律风险）。" >&2
+fi
+
 {
   echo "# 博客运行时配置 —— 由 install.sh 生成于 ${TS}"
   echo "# 修改后执行：systemctl restart ${SERVICE_NAME}"
@@ -616,6 +649,8 @@ fi
   echo "UPLOAD_DIR=${DATA_DIR}/uploads"
   echo "SECRET_FILE=${DATA_DIR}/secret.key"
   echo "RUST_LOG=info"
+  echo "BLOG_TG_NETWORK=${BLOG_TG_NETWORK}"
+  echo "BLOG_TG_DIRECT=${BLOG_TG_DIRECT}"
   if [[ -n "${ADMIN_PW:-}" ]]; then
     echo "ADMIN_PASSWORD=${ADMIN_PW}"   # 仅首次写入，用于初始化；见下方清理逻辑
   fi
@@ -643,6 +678,17 @@ install -m 0440 -o root -g root /etc/sudoers.d/blog-domain-apply.tmp /etc/sudoer
 rm -f /etc/sudoers.d/blog-domain-apply.tmp
 visudo -cf /etc/sudoers.d/blog-domain-apply >/dev/null || die "sudoers 校验失败：/etc/sudoers.d/blog-domain-apply（未应用，请检查语法）"
 ok "已安装域名应用助手 /usr/local/bin/blog-domain-apply（sudoers 白名单已生效）"
+
+# 「管理面板安装 Xray」特权助手 + sudoers 白名单（幂等安装）
+install -m 0755 -o root -g root "${INSTALL_DIR}/deploy/blog-xray-apply" /usr/local/bin/blog-xray-apply
+cat > /etc/sudoers.d/blog-xray-apply.tmp <<SUDOEOF
+# 博客：仅放行「带固定参数的 Xray 应用助手」；NOPASSWD 非交互
+${APP_USER} ALL=(root) NOPASSWD: /usr/local/bin/blog-xray-apply ${DATA_DIR}/xray-request.json
+SUDOEOF
+install -m 0440 -o root -g root /etc/sudoers.d/blog-xray-apply.tmp /etc/sudoers.d/blog-xray-apply
+rm -f /etc/sudoers.d/blog-xray-apply.tmp
+visudo -cf /etc/sudoers.d/blog-xray-apply >/dev/null || die "sudoers 校验失败：/etc/sudoers.d/blog-xray-apply（未应用，请检查语法）"
+ok "已安装 Xray 助手 /usr/local/bin/blog-xray-apply（sudoers 白名单已生效；Xray 仅按需从管理面板安装）"
 
 # =============================================================================
 # 第 7 步：systemd 单元

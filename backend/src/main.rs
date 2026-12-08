@@ -15,7 +15,9 @@ mod error;
 mod markdown;
 mod models;
 mod modules;
+mod proxy;
 mod settings;
+mod xray;
 mod state;
 mod storage;
 
@@ -128,6 +130,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // 设置 / 存储 / 域名
         .route("/api/admin/settings", get(modules::settings::admin_settings_get).put(modules::settings::admin_settings_put))
         .route("/api/admin/settings/test-telegram", post(modules::settings::test_telegram))
+        .route("/api/admin/tg-proxy", get(modules::xray::tg_proxy_get).put(modules::xray::tg_proxy_put).delete(modules::xray::tg_proxy_delete))
+        .route("/api/admin/tg-proxy/probe", post(modules::xray::tg_proxy_probe))
+        .route("/api/admin/xray/install", post(modules::xray::xray_install))
+        .route("/api/admin/xray/uninstall", post(modules::xray::xray_uninstall))
         .route("/api/admin/storage/stats", get(modules::migrate::storage_stats))
         .route("/api/admin/storage/jobs", get(modules::migrate::list_jobs))
         .route("/api/admin/storage/preflight", post(modules::migrate::preflight))

@@ -191,11 +191,8 @@ pub fn append_journal(cfg: &Config, line: &Value) {
         .and_then(|mut f| f.write_all(entry.as_bytes()));
 }
 
-pub(crate) async fn tg_api(token: &str, method: &str, form: Option<reqwest::multipart::Form>, params: Option<Vec<(&str, String)>>) -> Result<Value, AppError> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(60))
-        .build()
-        .map_err(AppError::internal)?;
+pub(crate) async fn tg_api(pool: &sqlx::SqlitePool, token: &str, method: &str, form: Option<reqwest::multipart::Form>, params: Option<Vec<(&str, String)>>) -> Result<Value, AppError> {
+    let client = crate::proxy::tg_client(pool, 60).await?;
     let url = format!("https://api.telegram.org/bot{token}/{method}");
     let resp = if let Some(form) = form {
         client.post(&url).multipart(form).send().await
@@ -219,10 +216,10 @@ pub(crate) async fn tg_api(token: &str, method: &str, form: Option<reqwest::mult
 }
 
 /// getChat/getMe 探测（设置页「测试连接」用，只读，不发消息）。
-pub async fn tg_probe(token: &str, chat_id: &str) -> Result<(String, String), AppError> {
-    let me = tg_api(token, "getMe", None, Some(vec![])).await?;
+pub async fn tg_probe(pool: &sqlx::SqlitePool, token: &str, chat_id: &str) -> Result<(String, String), AppError> {
+    let me = tg_api(pool, token, "getMe", None, Some(vec![])).await?;
     let username = me.get("username").and_then(Value::as_str).unwrap_or("").to_string();
-    let chat = tg_api(token, "getChat", None, Some(vec![("chat_id", chat_id.to_string())])).await?;
+    let chat = tg_api(pool, token, "getChat", None, Some(vec![("chat_id", chat_id.to_string())])).await?;
     let title = chat
         .get("title").or_else(|| chat.get("username")).or_else(|| chat.get("first_name"))
         .and_then(Value::as_str)
@@ -232,13 +229,13 @@ pub async fn tg_probe(token: &str, chat_id: &str) -> Result<(String, String), Ap
 }
 
 /// sendDocument 上传密文到 TG；返回 (file_id, message_id)。
-pub(crate) async fn tg_send_document(token: &str, chat_id: &str, filename: &str, bytes: Vec<u8>, caption: &str) -> Result<(String, i64), AppError> {
+pub(crate) async fn tg_send_document(pool: &sqlx::SqlitePool, token: &str, chat_id: &str, filename: &str, bytes: Vec<u8>, caption: &str) -> Result<(String, i64), AppError> {
     let part = reqwest::multipart::Part::bytes(bytes).file_name(filename.to_string());
     let form = reqwest::multipart::Form::new()
         .text("chat_id", chat_id.to_string())
         .text("caption", caption.to_string())
         .part("document", part);
-    let result = tg_api(token, "sendDocument", Some(form), None).await?;
+    let result = tg_api(pool, token, "sendDocument", Some(form), None).await?;
     let doc = result.get("document").ok_or_else(|| AppError::internal("telegram sendDocument 响应缺少 document"))?;
     let file_id = doc.get("file_id").and_then(Value::as_str).ok_or_else(|| AppError::internal("telegram 响应缺少 file_id"))?.to_string();
     let message_id = result.get("message_id").and_then(Value::as_i64).unwrap_or(0);
@@ -246,14 +243,11 @@ pub(crate) async fn tg_send_document(token: &str, chat_id: &str, filename: &str,
 }
 
 /// getFile 回源下载（file_id → 密文 bytes）。
-pub(crate) async fn tg_download(token: &str, file_id: &str) -> Result<Vec<u8>, AppError> {
-    let file = tg_api(token, "getFile", None, Some(vec![("file_id", file_id.to_string())])).await?;
+pub(crate) async fn tg_download(pool: &sqlx::SqlitePool, token: &str, file_id: &str) -> Result<Vec<u8>, AppError> {
+    let file = tg_api(pool, token, "getFile", None, Some(vec![("file_id", file_id.to_string())])).await?;
     let file_path = file.get("file_path").and_then(Value::as_str).ok_or_else(|| AppError::internal("telegram getFile 响应缺少 file_path"))?;
     let url = format!("https://api.telegram.org/file/bot{token}/{file_path}");
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(120))
-        .build()
-        .map_err(AppError::internal)?;
+    let client = crate::proxy::tg_client(pool, 120).await?;
     let bytes = client.get(&url).send().await
         .map_err(|e| AppError::internal(format!("telegram 下载失败：{e}")))?
         .bytes().await
@@ -301,7 +295,7 @@ impl MediaStore {
                 }
                 // 先写本地缓存（加密），TG 失败不丢图；写完裁剪到缓存上限
                 write_cache(&self.cfg, &sha, &cipher).map_err(AppError::internal)?;
-                match tg_send_document(&s.tg_bot_token, &s.tg_chat_id, &format!("{sha}.bin"), cipher.clone(), &format!("blog-media:{sha}")).await {
+                match tg_send_document(&self.pool, &s.tg_bot_token, &s.tg_chat_id, &format!("{sha}.bin"), cipher.clone(), &format!("blog-media:{sha}")).await {
                     Ok((file_id, message_id)) => {
                         append_journal(&self.cfg, &json!({"kind":"media","sha256":sha,"file_id":file_id,"message_id":message_id,"ts":unix_now()}));
                         ("telegram".to_string(), format!("{file_id}:{message_id}"))
@@ -355,7 +349,7 @@ impl MediaStore {
                     if s.tg_bot_token.is_empty() || file_id.is_empty() {
                         return Err(AppError::Gone);
                     }
-                    let bytes = tg_download(&s.tg_bot_token, &file_id).await?;
+                    let bytes = tg_download(&self.pool, &s.tg_bot_token, &file_id).await?;
                     let _ = write_cache(&self.cfg, sha256, &bytes);
                     bytes
                 }
@@ -391,7 +385,7 @@ pub async fn mirror_post_to_telegram(
             if delay_secs > 0 {
                 tokio::time::sleep(std::time::Duration::from_secs(delay_secs)).await;
             }
-            match tg_send_document(&s.tg_bot_token, &s.tg_chat_id, &format!("post-{slug}.enc"), cipher.clone(), &format!("blog-post:{slug}:{updated_at}")).await {
+            match tg_send_document(&pool, &s.tg_bot_token, &s.tg_chat_id, &format!("post-{slug}.enc"), cipher.clone(), &format!("blog-post:{slug}:{updated_at}")).await {
                 Ok(ids) => return Ok(Some(ids)),
                 Err(e) => last_err = Some(e),
             }
@@ -427,7 +421,7 @@ pub async fn delete_post_from_telegram(
     if message_id <= 0 { return; }
     let Ok(s) = settings::load(&pool, &cfg).await else { return };
     if s.tg_bot_token.is_empty() || s.tg_chat_id.is_empty() { return }
-    let _ = tg_api(&s.tg_bot_token, "deleteMessage", None, Some(vec![("chat_id", s.tg_chat_id.clone()), ("message_id", message_id.to_string())])).await;
+    let _ = tg_api(&pool, &s.tg_bot_token, "deleteMessage", None, Some(vec![("chat_id", s.tg_chat_id.clone()), ("message_id", message_id.to_string())])).await;
 }
 
 fn unix_now() -> u64 {

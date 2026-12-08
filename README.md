@@ -84,6 +84,8 @@ curl -fsSL https://raw.githubusercontent.com/elysianki4225-png/blog/main/deploy/
 - **Telegram 模式**：图片 / 视频密文全部存 TG（指定频道 / 群 / 私聊），**本机磁盘只留 `blog.db` 索引、配置与受限的密文缓存**（默认 ≈ 磁盘总量 5%，16MB–1GB；`BLOG_CACHE_MAX_MB` 可覆盖，设 `BLOG_CACHE_MAX_MB=16` 可近似关掉缓存）。
 - 上传超限（两种模式一致）：图片 &gt; 8MB、视频 &gt; 19MB 会被**拦下并询问**；图片若可压缩，会先问「要不要压缩」（缩放 + JPEG 重编码，通常视觉无损）；GIF 因会丢动画不自动压缩；视频浏览器无法可靠重编码，超限只能拦下（先用剪映 / HandBrake / ffmpeg 降码率）；上传失败会问是否重试。上游读取上限 20MB（TG getFile），所以视频压到 19MB 以下才能安全读取。
 
+**Telegram 代理（设置 → Telegram 代理）**：境内 VPS 直连 TG 常被墙，此卡片只影响**后端发往 TG 的流量**（访客不受影响）。部署脚本会探测服务器位置（大陆/境外）与 TG 直连情况，检测到异常时管理面板会提示。可选：直连 / SOCKS5 / HTTP(S)（地址支持 `user:pass@`，必须带端口）/ **Xray**（本机回环 SOCKS → 你自己的境外节点，vless/vmess 分享链接；安装前需勾选法律免责声明，卸载随时可做）。Xray 仅按需安装，卸载不影响其它配置。
+
 ### 常用参数
 
 ```bash

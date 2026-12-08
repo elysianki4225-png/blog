@@ -448,6 +448,61 @@
             <div class="settings-actions"><button class="btn btn-filled" type="button" id="storageSaveBtn">保存存储设置</button></div>
           </div>
 
+          <!-- ── Telegram 代理（SOCKS5 / HTTP / Xray） ── -->
+          <div class="card panel settings-card" id="tgProxyCard">
+            <div class="panel-head"><h2>Telegram 代理</h2><span class="status-pill" id="tgProxyPill">直连</span></div>
+            <p class="muted small tight">境内 VPS 直连 TG 常被墙。此卡只影响<strong>后端发往 Telegram 的流量</strong>（图片/视频/正文的读写）；前台访客不受影响。代理地址留空即直连。</p>
+            <div class="tg-proxy-banner" id="tgProxyBanner" hidden>
+              <span class="tg-proxy-banner-text">⚠️ 检测到<strong id="tgProxyBannerWhy">服务器位于中国大陆</strong>，TG 直连可能不通。要不要设置代理？</span>
+              <span class="tg-proxy-banner-actions">
+                <button class="btn btn-tonal btn-sm" type="button" id="tgProxyBannerGo">去设置</button>
+                <button class="btn btn-text btn-sm" type="button" id="tgProxyBannerDismiss">不再提醒</button>
+              </span>
+            </div>
+            <div class="tg-proxy-status" aria-live="polite">
+              <div class="tg-proxy-row"><span>服务器环境</span><strong class="tg-badge" id="tgNetBadge">检测中…</strong></div>
+              <div class="tg-proxy-row"><span>TG 直连检测</span><strong class="tg-badge" id="tgDirectBadge">检测中…</strong></div>
+              <div class="tg-proxy-row"><span>当前代理</span><strong class="tg-badge" id="tgProxyBadge">直连</strong></div>
+              <button class="btn btn-text btn-sm" type="button" id="tgProxyProbeBtn">重新检测（直连 + 代理）</button>
+            </div>
+            <fieldset class="field tg-proxy-fieldset">
+              <legend class="field-label">代理方式</legend>
+              <div class="proxy-modes" role="radiogroup" aria-label="代理方式">
+                <label class="proxy-mode"><input type="radio" name="tgProxyMode" value="none" checked /><span>直连（不使用代理）</span></label>
+                <label class="proxy-mode"><input type="radio" name="tgProxyMode" value="socks5" /><span>SOCKS5</span></label>
+                <label class="proxy-mode"><input type="radio" name="tgProxyMode" value="http" /><span>HTTP / HTTPS</span></label>
+                <label class="proxy-mode"><input type="radio" name="tgProxyMode" value="xray" /><span>Xray（本机 SOCKS → 境外节点）</span></label>
+              </div>
+            </fieldset>
+            <div class="field" id="tgProxyUrlRow" hidden>
+              <label class="field-label" for="tgProxyUrlInput">代理地址（可含 user:pass@）</label>
+              <input class="field-input mono" id="tgProxyUrlInput" autocomplete="off" spellcheck="false" maxlength="300" placeholder="socks5://127.0.0.1:1080 或 http://user:pass@proxy.example.com:8080" />
+              <span class="hint muted small">支持 <code>socks5://</code> / <code>socks5h://</code>（解析走代理）/ <code>http(s)://</code>，必须带端口。</span>
+            </div>
+            <div class="settings-actions" id="tgProxySaveRow" hidden>
+              <button class="btn btn-filled" type="button" id="tgProxySaveBtn">保存并测试</button>
+            </div>
+            <div class="xray-box" id="tgXrayRow" hidden>
+              <div class="xray-box-head">
+                <strong>Xray（仅本机 SOCKS → 你的境外节点）</strong>
+                <span class="status-pill" id="xrayStatePill">未安装</span>
+              </div>
+              <p class="muted small tight">本机安装 Xray，监听 <code>127.0.0.1</code>（不对外开放），出站 = <strong>你自己的境外节点</strong>（vless / vmess）。适合境内 VPS 让 TG 通信更难被识别封锁。<strong>必须自备境外节点</strong>（另一台境外 VPS / 自有机场），本功能不附带任何免费节点；后端访问 TG 一律走本机回环，不额外暴露任何端口。</p>
+              <label class="field-label" for="xrayUpstreamInput">境外节点（vless:// 或 vmess:// 分享链接）</label>
+              <textarea class="field-input mono" id="xrayUpstreamInput" rows="3" maxlength="2048" spellcheck="false" placeholder="vless://uuid@example.com:443?security=reality&amp;sni=www.example.com&amp;pbk=xxx&amp;type=ws#我的节点"></textarea>
+              <label class="xray-disclaimer" for="xrayDisclaimerCheck">
+                <input type="checkbox" id="xrayDisclaimerCheck" />
+                <span><strong>法律免责声明</strong>（必读）：Xray / 代理的安装与使用，仅用于保障我自己博客与 Telegram 之间的正常通信。我了解代理工具在某些司法辖区可能受法律规制或违反服务条款；全部使用风险（包括但不限于节点被封禁、流量被识别、合规责任、数据跨境等）由我自行承担；我不会将本功能用于任何违法违规用途；软件作者与维护者不对我使用本功能产生的任何后果负责。<strong>勾选即表示我已阅读、理解并同意以上全部内容。</strong></span>
+              </label>
+              <div class="settings-actions">
+                <button class="btn btn-filled" type="button" id="xrayInstallBtn">安装 Xray 并启用（约 1–3 分钟）</button>
+                <button class="btn btn-text btn-danger-text" type="button" id="xrayUninstallBtn" hidden>卸载 Xray</button>
+              </div>
+              <p class="hint muted small" id="xrayResultNote" role="status"></p>
+            </div>
+            <p class="login-error" id="tgProxyError" role="alert" hidden></p>
+          </div>
+
           <!-- ── 数据迁移（磁盘 ↔ Telegram） ── -->
           <div class="card panel settings-card settings-card-wide" id="migrationCard">
             <div class="panel-head"><h2>数据迁移</h2><span class="status-pill" id="migrationPill">磁盘</span></div>
