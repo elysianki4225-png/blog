@@ -182,15 +182,31 @@ snapshot_post() {
 ask_yn() { # ask_yn "问题" "默认(y/n)" -> 返回 0=yes 1=no
   local question="$1" default="${2:-y}" answer
   if noninteractive; then [[ "$default" == "y" ]]; return; fi
-  local hint="[Y/n]"; [[ "$default" == "n" ]] && hint="[y/N]"
-  printf '%s❓ %s%s %s' "$C_YELLOW" "$question" "$C_RESET" "$hint " >&2
-  if ! read -r -t "${ASK_TIMEOUT:-180}" answer < /dev/tty 2>/dev/null; then
-    printf '\n' >&2; warn "等待输入超时（${ASK_TIMEOUT:-180}s），按默认「${default}」继续。"
-    answer="$default"
-  else
-    # 归一化：转小写、去前后空白与 \r（手机/网页 SSH 常带 \r）
-    answer="$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]' | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  local hint="[y/n]"; [[ "$default" == "y" ]] && hint="[Y/n]" || hint="[y/N]"
+  printf '%s❓ %s%s %s（直接按 y 或 n 即可，无需回车；回车 = 默认）' "$C_YELLOW" "$question" "$C_RESET" "$hint" >&2
+  answer=""
+  local read_done=0
+  if stty -g < /dev/tty > /dev/null 2>&1; then
+    # 单键读取：手机/网页版 SSH 经常不发回车换行，按单个键立即作答
+    local old_stty
+    old_stty="$(stty -g < /dev/tty)"
+    stty -icanon < /dev/tty 2>/dev/null
+    if IFS= read -r -n 1 -t "${ASK_TIMEOUT:-180}" answer < /dev/tty 2>/dev/null; then
+      # 吃掉用户随后可能补按的字符（如 yes 的 es \r），避免带到下一个问题
+      while IFS= read -r -n 1 -t 0.2 _ < /dev/tty 2>/dev/null; do :; done
+    else
+      printf '\n' >&2; warn "等待输入超时（${ASK_TIMEOUT:-180}s），按默认「${default}」继续。"
+    fi
+    stty "$old_stty" < /dev/tty 2>/dev/null
+    read_done=1
   fi
+  if [[ "$read_done" -eq 0 ]]; then
+    if IFS= read -r -t "${ASK_TIMEOUT:-180}" answer < /dev/tty 2>/dev/null; then :; else
+      printf '\n' >&2; warn "等待输入超时（${ASK_TIMEOUT:-180}s），按默认「${default}」继续。"
+      answer="$default"
+    fi
+  fi
+  answer="$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]' | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
   answer="${answer:-$default}"
   case "$answer" in
     y|yes)   ok "已按「是」继续。"; return 0 ;;
