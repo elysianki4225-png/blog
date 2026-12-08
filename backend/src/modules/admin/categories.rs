@@ -15,7 +15,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 
-use super::auth::AdminSession;
+use super::super::auth::AdminSession;
 
 // ========== 分类管理（单分类；名称唯一，slug 稳定） ==========
 

@@ -9,8 +9,8 @@ use crate::{
 };
 use axum::{extract::State, Json};
 
-use super::auth::AdminSession;
-use super::common::{rows_to_summaries, PostRow, COLS};
+use super::super::auth::AdminSession;
+use super::super::common::{rows_to_summaries, PostRow, COLS};
 
 /// GET /api/admin/stats
 pub async fn stats(

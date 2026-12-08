@@ -10,7 +10,7 @@ use crate::{
 use axum::{extract::State, response::IntoResponse, Json};
 use serde_json::json;
 
-use super::auth::AdminSession;
+use super::super::auth::AdminSession;
 use crate::models::PasswordInput;
 
 /// POST /api/admin/password
