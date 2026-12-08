@@ -27,3 +27,6 @@ Thumbs.db
 /.toolchains/
 /go.work
 /go.work.sum
+
+# Node 后端依赖
+backend-node/node_modules/
