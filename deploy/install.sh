@@ -114,6 +114,20 @@ ASK_TIMEOUT="${BLOG_ASK_TIMEOUT:-180}"
 have_tty() { ( : < /dev/tty ) 2>/dev/null; }
 noninteractive() { [[ $ASSUME_YES -eq 1 ]] || ! have_tty; }
 
+# 交互且 stdin 不是终端（如 curl | bash）：在 banner 后提示一次「可 Ctrl+C 改用免交互参数重跑」
+tip_unattended() {
+  if ! noninteractive && [[ ! -t 0 ]]; then
+    echo
+    warn "检测到安装脚本通过管道运行（curl | bash）。如果在手机/网页版 SSH 里按键无响应："
+    warn "  按 Ctrl+C 中断，然后改用免交互参数重跑，例如："
+    warn "  curl -fsSL https://raw.githubusercontent.com/elysianki4225-png/blog/main/deploy/install.sh -o /tmp/install.sh"
+    warn "  sudo bash /tmp/install.sh -y                  # 全默认（随机 nip.io 域名 + Let's Encrypt）"
+    warn "  sudo bash /tmp/install.sh --domain blog.example.com -y   # 自己的域名"
+    warn "  sudo bash /tmp/install.sh --nip no -y         # 裸 IP（纯 HTTP）"
+    echo
+  fi
+}
+
 # ---------- 日志截断：任何日志文件都不会增长到爆盘 ----------
 cap_file() { # cap_file <path> <max-bytes>
   local f="$1" max="$2"
@@ -350,6 +364,7 @@ if [[ $UNINSTALL -eq 1 ]]; then
 fi
 
 banner
+tip_unattended
 
 # =============================================================================
 # 已安装检测 → 全新安装 / 更新 / 卸载并全新安装（避免 WebSSH 场景下看不出脚本在等什么）
