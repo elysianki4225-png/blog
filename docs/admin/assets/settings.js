@@ -123,6 +123,19 @@ async function saveStorageSettings() {
 }
 $('storageSaveBtn')?.addEventListener('click', saveStorageSettings);
 
+function syncStorageModeNote(mode) {
+  const note = $('storageModeNote');
+  if (!note) return;
+  if (mode === 'telegram') {
+    note.innerHTML = 'Telegram 模式：<strong>图片 / 视频密文全部存 TG</strong>，本机磁盘只留 <code>blog.db</code> 索引、配置与受限的密文缓存（默认 ≈ 磁盘总量的 5%，16MB–1GB，<code>BLOG_CACHE_MAX_MB</code> 可覆盖）。上传超限：图片 ＞ 8MB、视频 ＞ 19MB 会被<strong>拦下并询问</strong>；图片可压缩时会先问「要不要压缩」。上游读取上限 20MB。';
+  } else {
+    note.innerHTML = '磁盘模式：密文直接落 <code>/var/lib/blog/uploads/</code>，不依赖外部服务。图片 ≤ 8MB、视频 ≤ 19MB；超限同样会<strong>拦下并询问</strong>（图片可选自动压缩）。';
+  }
+}
+for (const input of document.querySelectorAll('input[name="storageMode"]')) {
+  input.addEventListener('change', () => syncStorageModeNote(input.value));
+}
+
 async function testTelegram(tokenId, chatId, resultId) {
   const token = $(tokenId).value.trim();
   const chat = $(chatId).value.trim();
@@ -414,6 +427,7 @@ export async function loadSiteAndAccent() {
     document.querySelector(`input[name="wizStorageMode"][value="${mode}"]`)?.click();
     setStoragePill(mode);
     syncStorageFields(mode);
+    syncStorageModeNote(mode);
     setAccentDraft(s.accent || '#0B57D0', { applyLive: false });
     applyAccentEverywhere(s.accent || '#0B57D0');
     initSite(undefined, s.site_name);

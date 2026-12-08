@@ -55,7 +55,11 @@ pub async fn connect_and_migrate(cfg: &Config) -> Result<SqlitePool, AppError> {
 
 /// 首次启动时处理管理员密码：
 /// 1. 若设置了 RESET_ADMIN_PASSWORD，强制重置；
-/// 2. 若数据库里没有管理员：优先用 ADMIN_PASSWORD，否则生成随机密码并打印到日志。
+/// 2. 若数据库里已有管理员密码哈希，保持现状；
+/// 3. 若设置了 ADMIN_PASSWORD，首次写入；
+/// 4. 都没有（全新安装）：不再自动生成随机密码 —— /admin 首次进入时由前端引导，
+///    可选择「不设置密码直接进入」（持续不安全提醒）或「自动生成密码」。
+///    此时 meta admin_passwordless 置 "1"，登录即进入；一旦设置密码即清零。
 pub async fn ensure_admin_password(pool: &SqlitePool, cfg: &Config) -> DbResult<()> {
     if let Some(reset) = &cfg.reset_admin_password {
         if reset.len() < 8 {
@@ -65,6 +69,7 @@ pub async fn ensure_admin_password(pool: &SqlitePool, cfg: &Config) -> DbResult<
         }
         let hash = hash_password(reset)?;
         upsert_meta(pool, "admin_password_hash", &hash).await?;
+        upsert_meta(pool, "admin_passwordless", "0").await?;
         tracing::warn!("管理员密码已按 RESET_ADMIN_PASSWORD 重置");
         return Ok(());
     }
@@ -73,6 +78,10 @@ pub async fn ensure_admin_password(pool: &SqlitePool, cfg: &Config) -> DbResult<
         .fetch_optional(pool)
         .await?;
     if existing.is_some() {
+        // 升级而来的老库：补上 passwordless=0（明确不开放无密码）
+        if get_meta(pool, "admin_passwordless").await?.is_none() {
+            upsert_meta(pool, "admin_passwordless", "0").await?;
+        }
         return Ok(());
     }
 
@@ -80,24 +89,30 @@ pub async fn ensure_admin_password(pool: &SqlitePool, cfg: &Config) -> DbResult<
         Some(pw) if pw.len() >= 8 => {
             let hash = hash_password(pw)?;
             upsert_meta(pool, "admin_password_hash", &hash).await?;
+            upsert_meta(pool, "admin_passwordless", "0").await?;
             tracing::info!("管理员密码已从 ADMIN_PASSWORD 写入数据库（哈希存储）");
         }
         _ => {
-            // 兜底：生成随机密码并打印到 journald，避免默认弱口令。
-            let token: String = (0..20)
-                .map(|_| {
-                    const ALPHABET: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
-                    ALPHABET[(rand::random::<u8>() as usize) % ALPHABET.len()] as char
-                })
-                .collect();
-            let hash = hash_password(&token)?;
-            upsert_meta(pool, "admin_password_hash", &hash).await?;
-            tracing::warn!(
-                "未提供 ADMIN_PASSWORD，已生成随机管理员密码：{token}  （请立即登录 /admin 修改；此密码只出现在这一次日志里）"
-            );
+            // 全新安装：保留「无密码首次进入」的通道，由前端引导选择；绝不默认弱口令进入后无感。
+            if get_meta(pool, "admin_passwordless").await?.is_none() {
+                upsert_meta(pool, "admin_passwordless", "1").await?;
+            }
+            tracing::warn!("未设置管理员密码：/admin 首次进入将可选「无密码直接进入」或「自动生成密码」");
         }
     }
     Ok(())
+}
+
+/// 无密码通道是否开启：明确置 1 且确实没有密码哈希（谁先设置密码，谁就关掉它）。
+pub async fn admin_passwordless_open(pool: &SqlitePool) -> DbResult<bool> {
+    let meta = get_meta(pool, "admin_passwordless").await?;
+    if meta.as_deref() != Some("1") {
+        return Ok(false);
+    }
+    let hash: Option<String> = sqlx::query_scalar("SELECT value FROM meta WHERE key = 'admin_password_hash'")
+        .fetch_optional(pool)
+        .await?;
+    Ok(hash.is_none())
 }
 
 /// 首次启动且没有任何文章时，写入两篇示例文章（Published）。

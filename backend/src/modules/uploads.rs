@@ -1,6 +1,6 @@
 //! 管理端图片上传 + 公共媒体读取。
 //!
-//! - POST /api/admin/uploads —— multipart 图片上传（≤8MB，png/jpeg/gif/webp/avif）
+//! - POST /api/admin/uploads —— multipart 上传：图片 ≤8MB（png/jpeg/gif/webp/avif），视频 ≤19MB（mp4/webm）
 //! - GET  /api/media/{name}  —— 公共：解密并流式返回图片（immutable 缓存）
 
 use crate::{
@@ -43,8 +43,15 @@ pub async fn upload(
         data = Some(bytes.to_vec());
     }
     let data = data.ok_or_else(|| AppError::BadRequest("缺少文件字段（file）".into()))?;
-    if data.len() > 8 * 1024 * 1024 {
-        return Err(AppError::BadRequest("单张图片不能超过 8MB".into()));
+    // 分档校验（与 storage::media_limit 对齐）：图片 ≤8MB；视频 ≤19MB（TG 20MB getFile 上限留余量）
+    let is_video = content_type.starts_with("video/");
+    let max_bytes: u64 = if is_video { 19 * 1024 * 1024 } else { 8 * 1024 * 1024 };
+    if data.len() as u64 > max_bytes {
+        return Err(AppError::BadRequest(if is_video {
+            "单个视频不能超过 19MB（MP4 / WebM）".to_string()
+        } else {
+            "单张图片不能超过 8MB".to_string()
+        }));
     }
     let store = MediaStore {
         pool: state.pool.clone(),
