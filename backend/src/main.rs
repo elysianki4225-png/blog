@@ -68,6 +68,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     db::seed_demo_content(&pool, &master_key).await?;
     // 点赞 IP 哈希保留期：30 天后清空（计数与 fp 幂等不受影响）
     db::purge_old_ip_hashes(&pool).await;
+    // 进程重启：残留的迁移任务标记为中断（释放「一次一个」的锁）
+    db::recover_interrupted_jobs(&pool).await;
+    // TG 缓存裁剪到上限（默认 256MB，BLOG_CACHE_MAX_MB 可调）
+    crate::storage::evict_cache_to_cap(&cfg);
 
     let cfg = Arc::new(cfg);
     let state = AppState {
@@ -108,7 +112,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/admin/settings/test-telegram", post(modules::settings::test_telegram))
         .route("/api/admin/storage/stats", get(modules::migrate::storage_stats))
         .route("/api/admin/storage/jobs", get(modules::migrate::list_jobs))
+        .route("/api/admin/storage/preflight", post(modules::migrate::preflight))
         .route("/api/admin/storage/migrate", post(modules::migrate::start_migrate))
+        .route("/api/admin/storage/jobs/{id}/cancel", post(modules::migrate::cancel_job))
         .route("/api/admin/uploads", post(modules::uploads::upload))
         .route("/api/admin/domain", get(modules::domain::domain_get).put(modules::domain::domain_put))
         .route("/api/admin/domain/preview", post(modules::domain::domain_preview))

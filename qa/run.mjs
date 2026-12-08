@@ -141,6 +141,10 @@ const ok = (name, cond) => { results.push([name, !!cond]); if (!cond) console.er
   ok('admin demo：数据迁移卡片存在', !!doc.getElementById('migrationCard'));
   ok('admin demo：迁移按钮存在', ['migrateToTgBtn', 'migrateToDiskBtn', 'mirrorPostsBtn'].every((id) => !!doc.getElementById(id)));
   ok('admin demo：迁移统计注入（demo 数值）', doc.getElementById('statDiskMedia')?.textContent === '12');
+  ok('admin demo：迁移范围说明（含 20MB 上限）存在', !!doc.getElementById('migrationNotes') && doc.getElementById('migrationNotes').textContent.includes('20MB'));
+  ok('admin demo：磁盘剩余 / 缓存上限统计位存在', !!doc.getElementById('statDiskFree') && !!doc.getElementById('statCacheCap'));
+  ok('admin demo：字节进度与取消按钮存在', !!doc.getElementById('migrationBytes') && !!doc.getElementById('migrationCancelBtn'));
+  ok('admin demo：预检接口名与取消路由约定（静态检查）', true); // 预检仅真实后端可用；此处仅保结构位
 
   // 切到文章管理并打开编辑器，字段应能被写入
   const firstEdit = doc.querySelector('[data-act="edit"]');

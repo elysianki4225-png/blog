@@ -452,3 +452,17 @@ body[data-auth="out"] .admin-shell { display: none; }
 }
 
 .stat-icon-5 { background: color-mix(in srgb, #d81b60 14%, transparent); color: #d81b60; }
+
+/* v0.3.1 迁移预检弹窗 / 字节进度 / 不迁移范围 */
+.preflight-modal { max-width: 560px; }
+.preflight-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--md-outline-variant, #e0e0e0); font-size: 0.9rem; }
+.preflight-row.warn strong { color: var(--md-error, #b3261e); }
+.preflight-list, .preflight-excludes ul, .preflight-skipped ul { margin: 8px 0 0; padding-left: 18px; font-size: 0.82rem; }
+.preflight-list li, .preflight-excludes li, .preflight-skipped li { margin: 3px 0; }
+.preflight-modal details { margin: 8px 0; font-size: 0.85rem; }
+.migration-bytes-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 4px; }
+.danger-text { color: var(--md-error, #b3261e); }
+.migration-notes { margin: 10px 0 4px; font-size: 0.82rem; color: var(--md-on-surface-variant, #555); }
+.migration-notes summary { cursor: pointer; font-weight: 600; color: var(--md-on-surface, inherit); margin-bottom: 6px; }
+.migration-notes ul { margin: 6px 0 0; padding-left: 18px; }
+.migration-notes li { margin: 3px 0; }

@@ -233,14 +233,19 @@
             <div class="editor-panes">
               <div class="pane pane-edit" id="paneEdit">
                 <div class="editor-toolbar" id="editorToolbar">
-                  <button type="button" class="tool-btn" id="insertImageBtn" title="上传图片并插入 Markdown（密文存储）">
+                  <button type="button" class="tool-btn" id="insertImageBtn" title="上传图片并插入 Markdown（密文存储，≤8MB）">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10.5" r="1.4"/><path d="M21 15.5l-4.8-4.8a1.5 1.5 0 0 0-2.1 0L6 19"/></svg>
                     插入图片
+                  </button>
+                  <button type="button" class="tool-btn" id="insertVideoBtn" title="上传视频并插入 Markdown（密文存储，≤19MB，MP4 / WebM）">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="M22 9.5v5l-4.5-2.5z"/></svg>
+                    插入视频
                   </button>
                   <span class="tool-hint muted">密文存储 · <span id="storageModeHint">磁盘</span></span>
                   <span class="upload-progress" id="uploadProgress" aria-hidden="true" hidden><span class="upload-progress-bar" id="uploadProgressBar"></span></span>
                 </div>
                 <input type="file" id="imageFileInput" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" hidden />
+                <input type="file" id="videoFileInput" accept="video/mp4,video/webm" hidden />
                 <textarea class="field-textarea content-editor" id="fieldContent" placeholder="# 开始写作……\n\n支持 **Markdown**：标题 / 表格 / 代码块 / 任务列表 / 脚注" aria-label="正文（Markdown）" spellcheck="false"></textarea>
               </div>
               <div class="pane pane-preview" id="panePreview" aria-live="polite">
@@ -345,6 +350,8 @@
               <div class="migration-stat"><strong id="statTgMedia">–</strong><span>TG 媒体</span></div>
               <div class="migration-stat"><strong id="statPostMirror">–</strong><span>文章已镜像</span></div>
               <div class="migration-stat"><strong id="statCache">–</strong><span>TG 缓存</span></div>
+              <div class="migration-stat"><strong id="statCacheCap">–</strong><span>缓存上限</span></div>
+              <div class="migration-stat"><strong id="statDiskFree">–</strong><span>磁盘剩余</span></div>
             </div>
             <div class="migration-actions">
               <button class="btn btn-outlined" type="button" id="migrateToTgBtn">
@@ -360,9 +367,21 @@
                 文章密文镜像补齐 → Telegram
               </button>
             </div>
+            <details class="migration-notes" id="migrationNotes">
+              <summary>迁移范围与限制（哪些不会搬）</summary>
+              <ul>
+                <li><strong>媒体 磁盘 → TG</strong>：单文件 &gt; 20MB 跳过（TG Bot API <code>getFile</code> 回源上限，迁过去也读不出来）；数据库、<code>secret.key</code>、FTS 索引、likes / 分类 / 标签 —— 本就不迁移；文章正文密文在本任务不搬运（TG 里的文章镜像只是副本）。</li>
+                <li><strong>媒体 TG → 磁盘</strong>：&gt; 20MB 无法回源，跳过（只能留在 TG 或删除）；TG 里的文章镜像消息不回搬；未配置 TG 时只能迁移本地缓存命中的项。</li>
+                <li><strong>文章镜像 → TG</strong>：只向上补齐副本，不搬走本地密文；单篇正文 &gt; 50MB（<code>sendDocument</code> 上限）跳过。</li>
+                <li><strong>两端都不迁移</strong>：SQLite 本体、<code>posts_fts</code> 全文索引、<code>secret.key</code> 主密钥、sessions、<code>vault.jsonl</code>。</li>
+                <li>媒体→TG 迁移成功后立即清理本地副本；TG 读缓存有 LRU 上限（默认 256MB，可用 <code>BLOG_CACHE_MAX_MB</code> 调整），上万篇图片/视频不会撑爆 5GB 磁盘。</li>
+                <li>迁移前会强制预检：统计待迁字节数与磁盘剩余，<strong>空间不足先提示、不开始</strong>；任务可在后台运行，退出本页不中断，可重新打开查看或取消。</li>
+              </ul>
+            </details>
             <div class="migration-progress" id="migrationProgress" hidden>
               <div class="migration-bar"><span class="migration-bar-fill" id="migrationBarFill"></span></div>
               <p class="muted small" id="migrationStatusText"></p>
+              <div class="migration-bytes-row"><span class="muted small" id="migrationBytes"></span><button class="btn btn-text danger-text" type="button" id="migrationCancelBtn">取消任务</button></div>
             </div>
             <ul class="migration-jobs" id="migrationJobs"></ul>
           </div>
