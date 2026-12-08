@@ -5,7 +5,8 @@
 // 保留博客常用标签 + 受限的 <video>）。
 // <video> 只用于嵌入站内 /api/media/<sha> 媒体（密文），不允许任意外链脚本执行。
 // 与 Rust 版（pulldown-cmark + ammonia）共用同一语义：
-//  raw HTML 透传后统一消毒；相对 URL 放行（UGCPolicy 已 AllowRelativeURLs）。
+//
+//	raw HTML 透传后统一消毒；相对 URL 放行（UGCPolicy 已 AllowRelativeURLs）。
 package markdown
 
 import (

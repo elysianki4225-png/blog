@@ -30,12 +30,13 @@ const (
 // AdminHandlers 管理端 API（全部需要会话，除公开的 login/first-run/setup-first/passkeys/login/*）。
 type AdminHandlers struct {
 	*Handler
-	Limiter *LoginLimiter
+	Limiter    *LoginLimiter
+	Challenges *challengeStore // WebAuthn 一次性挑战（内存驻留）
 }
 
 // NewAdmin 构造管理端处理器。
 func NewAdmin(h *Handler) *AdminHandlers {
-	return &AdminHandlers{Handler: h, Limiter: NewLoginLimiter()}
+	return &AdminHandlers{Handler: h, Limiter: NewLoginLimiter(), Challenges: newChallengeStore()}
 }
 
 // sessionCookie 生成 Set-Cookie 值（token；Path=/; HttpOnly; SameSite=Lax; Max-Age=…[; Secure]）。
@@ -569,7 +570,7 @@ func (a *AdminHandlers) AdminCreatePost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	a.ftsUpsert(postID, title, strings.TrimSpace(input.Excerpt), input.ContentMD)
-	// TG 镜像（best-effort）：Go 版暂不实现（存储迁移 TODO）
+	a.spawnPostMirror(postID, slug, []byte(cipher))
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "id": postID, "slug": slug})
 }
 
@@ -707,6 +708,7 @@ func (a *AdminHandlers) AdminUpdatePost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	a.ftsUpsert(id, title, strings.TrimSpace(input.Excerpt), input.ContentMD)
+	a.spawnPostMirror(id, slug, []byte(cipher))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "slug": slug})
 }
 
@@ -717,7 +719,8 @@ func (a *AdminHandlers) AdminDeletePost(w http.ResponseWriter, r *http.Request) 
 		notFound(w)
 		return
 	}
-	// TG 清理（Go 版暂不实现：storage TODO）
+	var tgMessageID sql.NullInt64
+	_ = a.DB.QueryRow("SELECT tg_message_id FROM posts WHERE id = ?", id).Scan(&tgMessageID)
 	res, err := a.DB.Exec("DELETE FROM posts WHERE id = ?", id)
 	if err != nil {
 		dbErr(w, err)
@@ -728,6 +731,9 @@ func (a *AdminHandlers) AdminDeletePost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	a.ftsDelete(id)
+	if tgMessageID.Valid {
+		a.deletePostFromTelegram(tgMessageID.Int64)
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -1024,96 +1030,24 @@ func (a *AdminHandlers) TestTelegram(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请填写 Bot Token 和 Chat ID")
 		return
 	}
-	bot, chat, err := tgProbe(token, chatID)
+	bot, chat, err := a.tgProbe(token, chatID)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeAppErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bot": bot, "chat": chat})
 }
 
-// tgProbe getMe + getChat（只读，不发消息）。
-func tgProbe(token, chatID string) (string, string, error) {
-	me, err := tgCall(token, "getMe", nil)
-	if err != nil {
-		return "", "", err
-	}
-	username, _ := me["username"].(string)
-	chat, err := tgCall(token, "getChat", map[string]string{"chat_id": chatID})
-	if err != nil {
-		return "", "", err
-	}
-	title := ""
-	for _, k := range []string{"title", "username", "first_name"} {
-		if v, ok := chat[k].(string); ok && v != "" {
-			title = v
-			break
-		}
-	}
-	if title == "" {
-		title = chatID
-	}
-	return username, title, nil
-}
-
-// tgCall 调 Telegram Bot API（POST JSON；10s 超时）。
-func tgCall(token, method string, params map[string]string) (map[string]any, error) {
-	body, _ := json.Marshal(params)
-	if params == nil {
-		body = []byte("{}")
-	}
-	client := &http.Client{Timeout: 10 * time.Second}
-	endpoint := "https://api.telegram.org/bot" + token + "/" + method
-	resp, err := client.Post(endpoint, "application/json", strings.NewReader(string(body)))
-	if err != nil {
-		return nil, fmt.Errorf("Telegram 错误：%v", err)
-	}
-	defer resp.Body.Close()
-	var payload struct {
-		OK          bool           `json:"ok"`
-		Description string         `json:"description"`
-		Result      map[string]any `json:"result"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("Telegram 错误：响应解析失败")
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 || !payload.OK {
-		desc := payload.Description
-		if desc == "" {
-			desc = "unknown error"
-		}
-		return nil, fmt.Errorf("Telegram 错误：%s", desc)
-	}
-	if payload.Result == nil {
-		payload.Result = map[string]any{}
-	}
-	return payload.Result, nil
-}
-
-// ---------- 占位端点（GET 形状完整；变异待实现） ----------
-
-// notImplemented 501 占位（前端 try/catch 显示 message）。
-func notImplemented(w http.ResponseWriter, feature string) {
-	writeErr(w, http.StatusNotImplemented, "Go 版待实现："+feature)
-}
+// （501 占位已全部替换为真实实现：tg.go / xray.go / media.go / migrate.go / domain.go / webauthn.go）
 
 // TgProxyGet GET /api/admin/tg-proxy —— 环境 + 当前代理 + Xray 就位状态。
 func (a *AdminHandlers) TgProxyGet(w http.ResponseWriter, r *http.Request) {
-	proxyObj := map[string]any{"mode": "none"}
-	if raw, ok := a.getMeta("tg_proxy"); ok {
-		var parsed map[string]any
-		if err := json.Unmarshal([]byte(raw), &parsed); err == nil {
-			if mode, _ := parsed["mode"].(string); mode != "" {
-				proxyObj = parsed
-			}
-		}
-	}
 	xrayBin := "/usr/local/bin/xray"
 	helper := xrayHelperPath()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"network":    a.Cfg.TGNetwork,
 		"direct_env": a.Cfg.TGDirect,
-		"proxy":      proxyObj,
+		"proxy":      a.loadProxy(),
 		"xray": map[string]any{
 			"installed":      fileExists(xrayBin),
 			"helper":         helper,
@@ -1122,24 +1056,9 @@ func (a *AdminHandlers) TgProxyGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// TgProxyPut / Delete / Probe —— TODO（TG 代理）。
-func (a *AdminHandlers) TgProxyPut(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "Telegram 代理配置")
-}
-func (a *AdminHandlers) TgProxyDelete(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "Telegram 代理配置")
-}
-func (a *AdminHandlers) TgProxyProbe(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "Telegram 代理探测")
-}
+// TgProxyPut / Delete / Probe 实现见 tg.go。
 
-// XrayInstall / Uninstall —— TODO（Xray）。
-func (a *AdminHandlers) XrayInstall(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "Xray 安装")
-}
-func (a *AdminHandlers) XrayUninstall(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "Xray 卸载")
-}
+// XrayInstall / Uninstall 实现见 xray.go。
 
 // StorageStats GET /api/admin/storage/stats —— 存储概览。
 func (a *AdminHandlers) StorageStats(w http.ResponseWriter, r *http.Request) {
@@ -1179,17 +1098,17 @@ func (a *AdminHandlers) StorageStats(w http.ResponseWriter, r *http.Request) {
 		totalOut, freeOut = total, free
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"storage_mode":      s.StorageMode,
-		"tg_configured":     s.TGBotToken != "" && s.TGChatID != "",
-		"disk_media":        diskMedia,
-		"tg_media":          tgMedia,
-		"media_bytes":       mediaBytes,
-		"posts":             posts,
-		"posts_synced":      postsSynced,
-		"cache_bytes":       cacheBytes,
-		"cache_cap_bytes":   cacheCapBytes(a.Cfg),
-		"disk_total_bytes":  totalOut,
-		"disk_free_bytes":   freeOut,
+		"storage_mode":     s.StorageMode,
+		"tg_configured":    s.TGBotToken != "" && s.TGChatID != "",
+		"disk_media":       diskMedia,
+		"tg_media":         tgMedia,
+		"media_bytes":      mediaBytes,
+		"posts":            posts,
+		"posts_synced":     postsSynced,
+		"cache_bytes":      cacheBytes,
+		"cache_cap_bytes":  cacheCapBytes(a.Cfg),
+		"disk_total_bytes": totalOut,
+		"disk_free_bytes":  freeOut,
 	})
 }
 
@@ -1246,13 +1165,7 @@ func (a *AdminHandlers) StorageCancelJob(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// StoragePreflight / Migrate —— TODO（存储迁移）。
-func (a *AdminHandlers) StoragePreflight(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "存储迁移预检")
-}
-func (a *AdminHandlers) StorageMigrate(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "存储迁移")
-}
+// StoragePreflight / Migrate 实现见 migrate.go。
 
 // DomainGet GET /api/admin/domain —— {settings, result, helper}。
 func (a *AdminHandlers) DomainGet(w http.ResponseWriter, r *http.Request) {
@@ -1274,74 +1187,9 @@ func (a *AdminHandlers) DomainGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DomainPut / Preview / Apply —— TODO（域名申请）。
-func (a *AdminHandlers) DomainPut(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "域名配置保存")
-}
-func (a *AdminHandlers) DomainPreview(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "域名配置预览")
-}
-func (a *AdminHandlers) DomainApply(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "域名配置应用")
-}
+// DomainPut / Preview / Apply 实现见 domain.go。
 
-// Upload POST /api/admin/uploads —— TODO（媒体上传）。
-func (a *AdminHandlers) Upload(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "媒体上传")
-}
-
-// MediaGet GET /api/media/{name} —— 磁盘模式解密回源；TG 模式待实现。
-func (a *AdminHandlers) MediaGet(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	idx := strings.LastIndex(name, ".")
-	if idx <= 0 {
-		notFound(w)
-		return
-	}
-	sha := name[:idx]
-	if len(sha) != 64 {
-		notFound(w)
-		return
-	}
-	var contentType, storageMode, ref string
-	var size int64
-	err := a.DB.QueryRow("SELECT content_type, storage, ref, size FROM media WHERE sha256 = ?", sha).
-		Scan(&contentType, &storageMode, &ref, &size)
-	if err == sql.ErrNoRows {
-		notFound(w)
-		return
-	}
-	if err != nil {
-		dbErr(w, err)
-		return
-	}
-	if storageMode != "disk" {
-		notImplemented(w, "TG 存储媒体回源")
-		return
-	}
-	path := filepath.Join(uploadRoot(a.Cfg), ref)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		writeErr(w, http.StatusGone, "资源已丢失（密文文件缺失）")
-		return
-	}
-	plain, err := crypto.Decrypt(crypto.MediaKey(a.MasterKey), data)
-	if err != nil {
-		serverErr(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	etag := `"` + sha + `"`
-	w.Header().Set("ETag", etag)
-	if match := r.Header.Get("If-None-Match"); match != "" && strings.Contains(match, sha) {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-	w.Write(plain)
-}
+// Upload / MediaGet 实现见 media.go。
 
 // PasskeysList GET /api/admin/passkeys —— {ok,keys,count}。
 func (a *AdminHandlers) PasskeysList(w http.ResponseWriter, r *http.Request) {
@@ -1363,21 +1211,7 @@ func (a *AdminHandlers) PasskeysList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "keys": keys, "count": len(keys)})
 }
 
-// PasskeyRegisterStart/Finish —— TODO（WebAuthn 真实实现）。
-func (a *AdminHandlers) PasskeyRegisterStart(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "安全密钥注册")
-}
-func (a *AdminHandlers) PasskeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "安全密钥注册")
-}
-
-// PasskeyLoginStart / Finish —— TODO（WebAuthn 真实实现）。
-func (a *AdminHandlers) PasskeyLoginStart(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "安全密钥登录")
-}
-func (a *AdminHandlers) PasskeyLoginFinish(w http.ResponseWriter, r *http.Request) {
-	notImplemented(w, "安全密钥登录")
-}
+// Passkey 注册/登录实现见 webauthn.go。
 
 // PasskeyDelete DELETE /api/admin/passkeys/{credential_id}
 func (a *AdminHandlers) PasskeyDelete(w http.ResponseWriter, r *http.Request) {
@@ -1481,25 +1315,25 @@ func fileExists(path string) bool {
 
 // domainSettings 域名配置（camelCase JSON，存 meta.domain_config）。
 type domainSettings struct {
-	Mode         string         `json:"mode"`
-	UserHost     string         `json:"userHost"`
-	AdminHost    string         `json:"adminHost"`
-	CDN          string         `json:"cdn"`
-	CDNName      string         `json:"cdnName"`
-	SSLMode      string         `json:"sslMode"`
-	CFHTTPPort   uint16         `json:"cfHttpPort"`
-	CFHTTPSPort  uint16         `json:"cfHttpsPort"`
+	Mode         string        `json:"mode"`
+	UserHost     string        `json:"userHost"`
+	AdminHost    string        `json:"adminHost"`
+	CDN          string        `json:"cdn"`
+	CDNName      string        `json:"cdnName"`
+	SSLMode      string        `json:"sslMode"`
+	CFHTTPPort   uint16        `json:"cfHttpPort"`
+	CFHTTPSPort  uint16        `json:"cfHttpsPort"`
 	RealIPHeader string        `json:"realIpHeader"`
 	CFOnly       bool          `json:"cfOnly"`
 	AdminOrigin  *originConfig `json:"adminOrigin"`
 }
 
 type originConfig struct {
-	CDN          string  `json:"cdn"`
-	CDNName      string  `json:"cdnName"`
-	SSLMode      string  `json:"sslMode"`
-	CFHTTPPort   uint16  `json:"cfHttpPort"`
-	CFHTTPSPort  uint16  `json:"cfHttpsPort"`
+	CDN          string `json:"cdn"`
+	CDNName      string `json:"cdnName"`
+	SSLMode      string `json:"sslMode"`
+	CFHTTPPort   uint16 `json:"cfHttpPort"`
+	CFHTTPSPort  uint16 `json:"cfHttpsPort"`
 	RealIPHeader string `json:"realIpHeader"`
 	CFOnly       bool   `json:"cfOnly"`
 }

@@ -254,8 +254,8 @@ func (h *Handler) PublicStats(w http.ResponseWriter, r *http.Request) {
 
 // bindVar 查询绑定值（字符串或整数）。
 type bindVar struct {
-	s string
-	i int64
+	s     string
+	i     int64
 	isStr bool
 }
 

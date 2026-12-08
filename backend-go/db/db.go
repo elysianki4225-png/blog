@@ -15,27 +15,27 @@ import (
 
 // Post 文章模型（明文字段 + 密文正文）。
 type Post struct {
-	ID            int64  `json:"id"`
-	Slug          string `json:"slug"`
-	Title         string `json:"title"`
-	Excerpt       string `json:"excerpt"`
-	Published     bool   `json:"published"`
-	ViewCount     int    `json:"view_count"`
-	CreatedAt     string `json:"created_at"`
-	UpdatedAt     string `json:"updated_at"`
-	PublishedAt   string `json:"published_at"`
-	CategoryID    *int64 `json:"category_id,omitempty"`
-	CategoryName  string `json:"category_name,omitempty"`
-	CategorySlug  string `json:"category_slug,omitempty"`
+	ID            int64    `json:"id"`
+	Slug          string   `json:"slug"`
+	Title         string   `json:"title"`
+	Excerpt       string   `json:"excerpt"`
+	Published     bool     `json:"published"`
+	ViewCount     int      `json:"view_count"`
+	CreatedAt     string   `json:"created_at"`
+	UpdatedAt     string   `json:"updated_at"`
+	PublishedAt   string   `json:"published_at"`
+	CategoryID    *int64   `json:"category_id,omitempty"`
+	CategoryName  string   `json:"category_name,omitempty"`
+	CategorySlug  string   `json:"category_slug,omitempty"`
 	Tags          []string `json:"tags"`
-	LikeCount     int    `json:"like_count"`
-	TGFileID      string `json:"tg_file_id,omitempty"`
-	TGMessageID   int    `json:"tg_message_id,omitempty"`
-	TGSynced      bool   `json:"tg_synced"`
-	EffectPreset  string `json:"effect_preset,omitempty"`
-	EffectCSS     string `json:"effect_css,omitempty"`
-	EffectJS      string `json:"effect_js,omitempty"`
-	ContentCipher string `json:"content_cipher,omitempty"` // 仅管理端 / 详情时返回
+	LikeCount     int      `json:"like_count"`
+	TGFileID      string   `json:"tg_file_id,omitempty"`
+	TGMessageID   int      `json:"tg_message_id,omitempty"`
+	TGSynced      bool     `json:"tg_synced"`
+	EffectPreset  string   `json:"effect_preset,omitempty"`
+	EffectCSS     string   `json:"effect_css,omitempty"`
+	EffectJS      string   `json:"effect_js,omitempty"`
+	ContentCipher string   `json:"content_cipher,omitempty"` // 仅管理端 / 详情时返回
 }
 
 type Tag struct {
@@ -44,10 +44,10 @@ type Tag struct {
 }
 
 type Category struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	Slug       string `json:"slug"`
-	CreatedAt  string `json:"created_at"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Slug      string `json:"slug"`
+	CreatedAt string `json:"created_at"`
 }
 
 type Session struct {
@@ -263,10 +263,10 @@ func RebuildFTS(db *sql.DB, enabled bool, masterKey []byte) error {
 	key := crypto.PostKey(masterKey)
 	// 先读完所有行再写（MaxOpenConns=1：rows 未关闭时 Exec 会死锁）
 	type ftsRow struct {
-		id     int64
-		title  string
+		id      int64
+		title   string
 		excerpt string
-		cipher []byte
+		cipher  []byte
 	}
 	rows, err := db.Query("SELECT id, title, excerpt, content_cipher FROM posts")
 	if err != nil {
@@ -659,19 +659,19 @@ func FTSSearch(db *sql.DB, q string) []int64 {
 
 // MigrationJob 迁移任务。
 type MigrationJob struct {
-	ID          int64  `json:"id"`
-	Kind        string `json:"kind"`
-	Direction   string `json:"direction"`
-	Status      string `json:"status"`
-	Total       int    `json:"total"`
-	Done        int    `json:"done"`
-	Failed      int    `json:"failed"`
-	Skipped     int    `json:"skipped"`
-	LastError   string `json:"last_error,omitempty"`
-	BytesDone   int64  `json:"bytes_done"`
-	BytesTotal  int64  `json:"bytes_total"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	ID         int64  `json:"id"`
+	Kind       string `json:"kind"`
+	Direction  string `json:"direction"`
+	Status     string `json:"status"`
+	Total      int    `json:"total"`
+	Done       int    `json:"done"`
+	Failed     int    `json:"failed"`
+	Skipped    int    `json:"skipped"`
+	LastError  string `json:"last_error,omitempty"`
+	BytesDone  int64  `json:"bytes_done"`
+	BytesTotal int64  `json:"bytes_total"`
+	CreatedAt  string `json:"created_at"`
+	UpdatedAt  string `json:"updated_at"`
 }
 
 // 迁移 SQL（与 Rust 版 migrations/*.sql 对应）。

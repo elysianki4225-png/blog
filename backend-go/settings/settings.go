@@ -38,16 +38,16 @@ type SocialLinks struct {
 
 // SiteSettings 内部全量设置。
 type SiteSettings struct {
-	SiteName        string
-	SiteAccent      string
-	TGBotToken      string
-	TGChatID        string
-	SetupCompleted  bool
-	ProfileName     string
-	ProfileBio      string
-	ProfileAvatar   string
-	StorageMode     string
-	Socials         SocialLinks
+	SiteName       string
+	SiteAccent     string
+	TGBotToken     string
+	TGChatID       string
+	SetupCompleted bool
+	ProfileName    string
+	ProfileBio     string
+	ProfileAvatar  string
+	StorageMode    string
+	Socials        SocialLinks
 }
 
 // SiteSettingsView 对外 JSON（token 只出 hint）。
@@ -77,14 +77,14 @@ type UpdateSiteInput struct {
 	ProfileBio     *string `json:"profile_bio"`
 	ProfileAvatar  *string `json:"profile_avatar_url"`
 	// 页脚社交链接（平铺字段，与 Rust UpdateSiteInput 一致）
-	SocialGitHubURL    *string `json:"social_github_url"`
-	SocialGitHubOn     *bool   `json:"social_github_on"`
-	SocialTelegramURL  *string `json:"social_telegram_url"`
-	SocialTelegramOn   *bool   `json:"social_telegram_on"`
-	SocialEmailURL     *string `json:"social_email_url"`
-	SocialEmailOn      *bool   `json:"social_email_on"`
-	SocialQQURL        *string `json:"social_qq_url"`
-	SocialQQOn         *bool   `json:"social_qq_on"`
+	SocialGitHubURL   *string `json:"social_github_url"`
+	SocialGitHubOn    *bool   `json:"social_github_on"`
+	SocialTelegramURL *string `json:"social_telegram_url"`
+	SocialTelegramOn  *bool   `json:"social_telegram_on"`
+	SocialEmailURL    *string `json:"social_email_url"`
+	SocialEmailOn     *bool   `json:"social_email_on"`
+	SocialQQURL       *string `json:"social_qq_url"`
+	SocialQQOn        *bool   `json:"social_qq_on"`
 }
 
 // Fallbacks cfg 缺省（load 的回落值：SITE_NAME / ACCENT 环境）。
@@ -125,15 +125,15 @@ func Load(db *sql.DB, fb Fallbacks) SiteSettings {
 		accent = DefaultAccent
 	}
 	s := SiteSettings{
-		SiteName:        getOr(db, "site_name", siteName),
-		SiteAccent:      getOr(db, "site_accent", accent),
-		StorageMode:     getOr(db, "storage_mode", DefaultStorageMode),
-		TGBotToken:      getOr(db, "tg_bot_token", ""),
-		TGChatID:        getOr(db, "tg_chat_id", ""),
-		SetupCompleted:  getOr(db, "setup_completed", "0") == "1",
-		ProfileName:     getOr(db, "profile_name", ""),
-		ProfileBio:      getOr(db, "profile_bio", ""),
-		ProfileAvatar:   getOr(db, "profile_avatar_url", ""),
+		SiteName:       getOr(db, "site_name", siteName),
+		SiteAccent:     getOr(db, "site_accent", accent),
+		StorageMode:    getOr(db, "storage_mode", DefaultStorageMode),
+		TGBotToken:     getOr(db, "tg_bot_token", ""),
+		TGChatID:       getOr(db, "tg_chat_id", ""),
+		SetupCompleted: getOr(db, "setup_completed", "0") == "1",
+		ProfileName:    getOr(db, "profile_name", ""),
+		ProfileBio:     getOr(db, "profile_bio", ""),
+		ProfileAvatar:  getOr(db, "profile_avatar_url", ""),
 	}
 	for _, it := range []struct {
 		key string
@@ -357,7 +357,7 @@ func Apply(db *sql.DB, fb Fallbacks, input UpdateSiteInput) (SiteSettings, error
 		}
 	}
 	for _, it := range []struct {
-		key string
+		key  string
 		link SocialLink
 	}{
 		{"github", cur.Socials.GitHub},

@@ -6,6 +6,7 @@ package main
 import (
 	"log"
 	"net/http"
+	"os"
 
 	"blog-backend-go/config"
 	"blog-backend-go/crypto"
@@ -68,7 +69,10 @@ func main() {
 	// 9. 进程重启：残留的迁移任务标记为中断
 	db.RecoverInterruptedJobs(pool)
 
-	// 10. TG 缓存裁剪到上限
+	// 10. 上传/缓存目录就位（新装首启即存在，df 空间探测与迁移预检可用）+ TG 缓存裁剪到上限
+	if err := os.MkdirAll(cfg.UploadDir, 0o755); err != nil {
+		log.Fatalf("上传目录初始化失败: %v", err)
+	}
 	handlers.EvictCacheToCap(cfg)
 
 	// 构建 handler 集合

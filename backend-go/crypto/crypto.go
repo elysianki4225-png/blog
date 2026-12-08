@@ -30,10 +30,10 @@ import (
 )
 
 const (
-	KeyLen    = 32 // AES-256
-	nonceLen  = 12 // AES-GCM 标准 nonce
-	saltLen   = 16
-	phcVer    = 19
+	KeyLen   = 32 // AES-256
+	nonceLen = 12 // AES-GCM 标准 nonce
+	saltLen  = 16
+	phcVer   = 19
 	// Argon2 默认参数（与 Rust argon2::Params::DEFAULT 一致）
 	defMemoryKiB = 19 * 1024 // 19456
 	defTime      = 2

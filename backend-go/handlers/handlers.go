@@ -1,8 +1,9 @@
 // Package handlers HTTP 处理层：公开 API 与管理端 API。
 //
 // 错误契约与 Rust AppError 一致：一律 JSON {"error": msg}：
-//   400 业务错误、401 "未登录或会话已过期"、404 "资源不存在"、
-//   429 "尝试过于频繁，请稍后再试"、500 "数据库错误"。
+//
+//	400 业务错误、401 "未登录或会话已过期"、404 "资源不存在"、
+//	429 "尝试过于频繁，请稍后再试"、500 "数据库错误"。
 package handlers
 
 import (
@@ -87,8 +88,8 @@ type LoginLimiter struct {
 }
 
 const (
-	loginWindow  = 5 * time.Minute
-	loginMaxTry  = 30
+	loginWindow = 5 * time.Minute
+	loginMaxTry = 30
 )
 
 // NewLoginLimiter 创建限流器。
