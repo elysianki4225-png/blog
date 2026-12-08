@@ -47,7 +47,7 @@ async function loadMigrationStats() {
     $('statTgMedia').textContent = '0';
     $('statPostMirror').textContent = '4 / 4';
     $('statCache').textContent = '0 B';
-    if ($('statCacheCap')) $('statCacheCap').textContent = '256.0 MB';
+    if ($('statCacheCap')) $('statCacheCap').textContent = '自动';
     if ($('statDiskFree')) $('statDiskFree').textContent = '—';
     migrationPill.textContent = '磁盘';
     return;
@@ -63,7 +63,12 @@ async function loadMigrationStats() {
     [migrateToTgBtn, mirrorPostsBtn].forEach((btn) => { if (btn) btn.disabled = disabled; });
     if (disabled) migrationPill.title = 'Telegram 未配置：请先在「图片与正文存储」里配置 Bot Token 与 Chat ID';
     const freeEl = $('statDiskFree');
-    if (freeEl && s.disk_free_bytes != null) freeEl.textContent = fmtBytes(s.disk_free_bytes);
+    if (freeEl) {
+      freeEl.textContent = s.disk_free_bytes != null
+        ? (s.disk_total_bytes != null ? `${fmtBytes(s.disk_free_bytes)} / ${fmtBytes(s.disk_total_bytes)}` : fmtBytes(s.disk_free_bytes))
+        : '无法检测';
+      freeEl.title = '自动探测（df -B1），不绑定固定容量';
+    }
     const capEl = $('statCacheCap');
     if (capEl && s.cache_cap_bytes) capEl.textContent = fmtBytes(s.cache_cap_bytes);
   } catch (err) {
@@ -126,8 +131,8 @@ function preflightDialog(pf, kind) {
     const messagesHtml = (pf.messages || []).map((m) => `<li>${escapeHtml(m)}</li>`).join('');
     const excludesHtml = (pf.excludes || []).map((m) => `<li>${escapeHtml(m)}</li>`).join('');
     const diskRow = pf.disk_needed_bytes != null
-      ? `<div class="preflight-row"><span>需要 / 可用</span><strong>${fmtBytes(pf.disk_needed_bytes + 512 * 1024 * 1024)} / ${pf.disk_free_bytes != null ? fmtBytes(pf.disk_free_bytes) : '未知'}</strong></div>`
-      : (pf.disk_free_bytes != null ? `<div class="preflight-row"><span>磁盘剩余</span><strong>${fmtBytes(pf.disk_free_bytes)}</strong></div>` : '');
+      ? `<div class="preflight-row"><span>需要 / 探测到的空间</span><strong>${fmtBytes(pf.disk_needed_bytes + (pf.disk_reserve_bytes ?? 512 * 1024 * 1024))} / 剩余 ${pf.disk_free_bytes != null ? fmtBytes(pf.disk_free_bytes) : '未知'}${pf.disk_total_bytes != null ? `（共 ${fmtBytes(pf.disk_total_bytes)}）` : ''}</strong></div>`
+      : (pf.disk_free_bytes != null ? `<div class="preflight-row"><span>磁盘（自动探测）</span><strong>剩余 ${fmtBytes(pf.disk_free_bytes)}${pf.disk_total_bytes != null ? ` / 共 ${fmtBytes(pf.disk_total_bytes)}` : ''}</strong></div>` : '<div class="preflight-row"><span>磁盘</span><strong>无法自动检测（df 不可用）</strong></div>');
     backdrop.innerHTML = `
       <div class="modal preflight-modal" role="dialog" aria-modal="true" aria-label="迁移预检">
         <h3>迁移前预检</h3>
