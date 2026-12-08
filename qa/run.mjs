@@ -123,8 +123,12 @@ const ok = (name, cond) => { results.push([name, !!cond]); if (!cond) console.er
   window.eval('(async () => {\n' + bundle + '\n})().catch((e) => { window.__qaError = String(e && e.stack || e); })');
   await new Promise((r) => setTimeout(r, 800));
 
-  // demo 模式停在登录页：填入任意密码登录进入后台
+  // demo 模式：固定展示首次进入双选项（与真实全新安装一致），手动切换到经典表单登录
   const doc0 = window.document;
+  ok('admin demo：首次进入双选项可见', !!doc0.getElementById('firstRunBlock') && doc0.getElementById('firstRunBlock').hidden === false);
+  ok('admin demo：首次进入时经典表单折叠', doc0.getElementById('loginForm').classList.contains('login-form-collapsed'));
+  doc0.getElementById('firstRunManualToggle').click();
+  ok('admin demo：点「已有密码？直接登录」展开经典表单', !doc0.getElementById('loginForm').classList.contains('login-form-collapsed') && doc0.getElementById('firstRunBlock').hidden === true);
   doc0.getElementById('passwordInput').value = 'demo-password';
   doc0.getElementById('loginForm').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
   await new Promise((r) => setTimeout(r, 800));
