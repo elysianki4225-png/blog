@@ -56,5 +56,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: bash -n deploy/install.sh deploy/wu deploy/blog-doctor
-      - run: test -x deploy/install.sh deploy/wu deploy/blog-doctor
+      - run: for f in deploy/install.sh deploy/wu deploy/blog-doctor; do echo "syntax: $f"; bash -n "$f"; done
+      - run: for f in deploy/install.sh deploy/wu deploy/blog-doctor; do test -x "$f" || { echo "not executable: $f"; exit 1; }; done
