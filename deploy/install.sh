@@ -460,22 +460,26 @@ PUBLIC_IPV4="$(curl -fsS --max-time 8 https://api.ipify.org 2>/dev/null || curl 
 [[ -n "${PUBLIC_IPV4:-}" ]] && ok "检测到 IPv4: ${PUBLIC_IPV4}" || warn "未能自动检测 IPv4（将使用 127.0.0.1 占位，Nginx 仍可正常工作）"
 
 DOMAIN=""
+ADMIN_DOMAIN=""
 CF_PROXIED=0
 USE_NIP=0
 STATE_FILE="${CONF_DIR}/.deploy-state"   # 上次部署选择，保证重跑不换域名
-STATE_DOMAIN=""; STATE_CF="0"; STATE_IP_MODE=""; STATE_NAME=""
+STATE_DOMAIN=""; STATE_CF="0"; STATE_IP_MODE=""; STATE_NAME=""; STATE_ADMIN_DOMAIN=""
 if [[ -f "$STATE_FILE" ]]; then
   STATE_DOMAIN="$(sed -n 's/^DOMAIN=//p' "$STATE_FILE" | head -1)"
   STATE_CF="$(sed -n 's/^CF_PROXIED=//p' "$STATE_FILE" | head -1 || echo 0)"
   STATE_IP_MODE="$(sed -n 's/^IP_MODE=//p' "$STATE_FILE" | head -1)"
   STATE_NAME="$(sed -n 's/^NAME=//p' "$STATE_FILE" | head -1)"
+  STATE_ADMIN_DOMAIN="$(sed -n 's/^ADMIN_DOMAIN=//p' "$STATE_FILE" | head -1)"
 fi
 
 if [[ -n "$OPT_DOMAIN" ]]; then
   DOMAIN="$OPT_DOMAIN"
-  ok "使用指定域名: ${DOMAIN}"
+  ADMIN_DOMAIN="$OPT_DOMAIN"
+  ok "使用指定域名: ${DOMAIN}（博客与管理面板共用同一域名，管理面板通过 /admin 访问）"
 elif [[ -n "$STATE_DOMAIN" ]]; then
   DOMAIN="$STATE_DOMAIN"
+  ADMIN_DOMAIN="${STATE_ADMIN_DOMAIN:-$STATE_DOMAIN}"
   CF_PROXIED="${STATE_CF:-0}"
   ok "沿用上次部署域名: ${DOMAIN}（需要更换域名请显式传 --domain）"
 elif [[ "$STATE_IP_MODE" == "1" && "$OPT_NIP" != "yes" ]]; then
@@ -487,11 +491,12 @@ else
     if ask_yn "你有域名吗？（A 记录 / CNAME 已解析到本机也可以）" "n"; then
       DOMAIN="$(ask_text '请输入域名（例如 blog.example.com）' '')"
       [[ -n "$DOMAIN" ]] || die "域名不能为空（或者选择无域名模式）。"
+      ADMIN_DOMAIN="$DOMAIN"
     fi
   fi
 fi
 
-# 无域名：按需生成 nip.io
+# 无域名：按需生成两个随机前缀的 nip.io 地址（一个博客、一个管理面板）
 if [[ -n "$DOMAIN" ]]; then :; elif [[ "$OPT_NIP" == "no" ]]; then
   : # 明确选择裸 IP
 elif [[ "$OPT_NIP" == "yes" ]]; then
@@ -504,14 +509,17 @@ elif [[ -z "$STATE_IP_MODE" ]]; then
 fi
 if [[ $USE_NIP -eq 1 && -z "$DOMAIN" ]]; then
   [[ -n "${PUBLIC_IPV4:-}" ]] || die "无法获取公网 IPv4，不能使用 nip.io 模式。"
-  PREFIX="blog-$(openssl rand -hex 3)"
-  DOMAIN="${PREFIX}.${PUBLIC_IPV4}.nip.io"
-  ok "已生成 nip.io 域名: ${DOMAIN}"
+  # 两个独立随机前缀，不带固定前缀（如 blog-），避免泄露用途
+  BLOG_PREFIX="$(openssl rand -hex 4)"
+  ADMIN_PREFIX="$(openssl rand -hex 4)"
+  DOMAIN="${BLOG_PREFIX}.${PUBLIC_IPV4}.nip.io"
+  ADMIN_DOMAIN="${ADMIN_PREFIX}.${PUBLIC_IPV4}.nip.io"
+  ok "已生成 nip.io 地址：博客 ${DOMAIN} / 管理面板 ${ADMIN_DOMAIN}"
 fi
 
 # 域名需要询问 CF 橙色云时才询问（state 沿用 / --cf 显式给定则不重复问）
 if [[ -n "$DOMAIN" ]]; then
-  if [[ -z "$OPT_DOMAIN" && "$DOMAIN" == "$STATE_DOMAIN" ]]; then
+  if [[ -z "$OPT_DOMAIN" && "$DOMAIN" == "$STATE_DOMAIN" && "$ADMIN_DOMAIN" == "$STATE_ADMIN_DOMAIN" ]]; then
     : # 沿用上次部署，CF 设置也随 state 沿用
   else
     case "$OPT_CF" in
@@ -522,20 +530,26 @@ if [[ -n "$DOMAIN" ]]; then
   fi
 fi
 
-# 对外访问地址 & 反代目标
+# 对外访问地址 & 反代目标（两个独立地址：博客 + 管理面板）
 if [[ -n "$DOMAIN" ]]; then
+  BLOG_BASE_URL="https://${DOMAIN}"
+  if [[ "$ADMIN_DOMAIN" == "$DOMAIN" ]]; then
+    ADMIN_BASE_URL="https://${DOMAIN}/admin"
+  else
+    ADMIN_BASE_URL="https://${ADMIN_DOMAIN}"
+  fi
+  PUBLIC_BASE_URL="$BLOG_BASE_URL"
+  COOKIE_SECURE=true
   if [[ $CF_PROXIED -eq 1 ]]; then
-    PUBLIC_BASE_URL="https://${DOMAIN}"
-    COOKIE_SECURE=true
     TLS_MODE="cf"        # 源站自签 443 + 80，CF 负责边缘 TLS
   else
-    PUBLIC_BASE_URL="https://${DOMAIN}"
-    COOKIE_SECURE=true
     TLS_MODE="acme"      # certbot HTTP-01 签发受信证书
   fi
-  ok "对外地址: ${PUBLIC_BASE_URL}（HTTPS）"
+  ok "博客地址: ${BLOG_BASE_URL} / 管理面板: ${ADMIN_BASE_URL}（HTTPS）"
 else
-  PUBLIC_BASE_URL="http://${PUBLIC_IPV4:-127.0.0.1}"
+  BLOG_BASE_URL="http://${PUBLIC_IPV4:-127.0.0.1}"
+  ADMIN_BASE_URL="http://${PUBLIC_IPV4:-127.0.0.1}/admin"
+  PUBLIC_BASE_URL="$BLOG_BASE_URL"
   COOKIE_SECURE=false
   TLS_MODE="http"        # 纯 IP，裸 HTTP
   warn "将以纯 HTTP 提供服务（http://${PUBLIC_IPV4}）。Cookie 不加 Secure，介意请绑一个域名。"
@@ -569,7 +583,7 @@ wait "$_aptpid" || { tail -n 20 "$APT_LOG" >&2; die "apt-get update 失败，详
 printf '\r%*s\r' 50 ''
 heartbeat_run "apt-get install" "$APT_LOG" apt-get install -y -qq \
   ca-certificates curl git openssl sqlite3 sudo \
-  build-essential pkg-config libssl-dev \
+  build-essential pkg-config libssl-dev lld \
   nginx certbot python3-certbot-nginx \
   || { tail -n 20 "$APT_LOG" >&2; die "apt 安装失败，详见 ${APT_LOG}"; }
 cap_file "$APT_LOG" 4194304
@@ -587,6 +601,36 @@ export PATH="$HOME/.cargo/bin:/usr/local/cargo/bin:$PATH"
 command -v cargo >/dev/null 2>&1 || die "Rust 安装失败：找不到 cargo"
 CARGO_BIN="$(command -v cargo)"
 ok "Rust: $($CARGO_BIN --version)"
+
+# ---------- Rust 编译优化（对低性能 / 小内存 VPS 尤其重要）----------
+# 并行编译数：优先环境变量 BLOG_CARGO_BUILD_JOBS；否则按可用内存估算
+#   512MB 以下 → 1 并行；1GB 以下 → 2；否则取 nproc（上限 4）
+CARGO_BUILD_JOBS="${BLOG_CARGO_BUILD_JOBS:-}"
+if [[ -z "$CARGO_BUILD_JOBS" ]]; then
+  mem_kb="$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+  if [[ "$mem_kb" -lt 524288 ]]; then
+    CARGO_BUILD_JOBS=1
+  elif [[ "$mem_kb" -lt 1048576 ]]; then
+    CARGO_BUILD_JOBS=2
+  else
+    nproc_val="$(nproc 2>/dev/null || echo 4)"
+    CARGO_BUILD_JOBS="$(( nproc_val < 4 ? nproc_val : 4 ))"
+  fi
+fi
+export CARGO_BUILD_JOBS
+log "cargo 编译并行数: ${CARGO_BUILD_JOBS}"
+
+# 使用 lld 链接器（若可用），链接明显更快
+if command -v lld >/dev/null 2>&1 || [[ -x /usr/bin/lld ]]; then
+  export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-fuse-ld=lld"
+  log "Rust 链接器: lld（已启用）"
+else
+  log "Rust 链接器: 系统默认（未检测到 lld）"
+fi
+
+# 网络更稳：用 git CLI 而非 libgit2 获取 crates 依赖的 git 仓库
+export CARGO_NET_GIT_FETCH_WITH_CLI=true
+export CARGO_NET_RETRY="${CARGO_NET_RETRY:-3}"
 
 # =============================================================================
 # 第 4 步：拉取源码
@@ -684,6 +728,8 @@ fi
   echo "DATABASE_URL=sqlite:${DATA_DIR}/blog.db"
   echo "STATIC_DIR=${INSTALL_DIR}/docs"
   echo "PUBLIC_BASE_URL=${PUBLIC_BASE_URL}"
+  echo "BLOG_BASE_URL=${BLOG_BASE_URL}"
+  echo "ADMIN_BASE_URL=${ADMIN_BASE_URL}"
   echo "SITE_NAME=${SITE_NAME}"
   echo "COOKIE_SECURE=${COOKIE_SECURE}"
   echo "UPLOAD_DIR=${DATA_DIR}/uploads"
@@ -797,6 +843,7 @@ SNAPSHOT_LOG=${SNAPSHOT_LOG}
 APP_USER=${APP_USER}
 BIN_PATH=${BIN_PATH}
 DOMAIN=${DOMAIN:-}
+ADMIN_DOMAIN=${ADMIN_DOMAIN:-}
 WU_PATH=${WU_PATH}
 DOCTOR_PATH=${DOCTOR_PATH}
 WUCONF
@@ -817,12 +864,14 @@ bash -n "$WU_PATH" 2>/dev/null && ok "已安装 Wu 控制台（输入 Wu 回车�
 progress 8 "配置 Nginx 反向代理 / HTTPS"
 SKIP_NGINX_WRITE=0
 
-write_nginx_http_block() {
+# 生成一段 nginx server 块（监听 80，代理到后端 8080）
+write_nginx_server_block() {
+  local name="$1" extra="$2"
   cat <<EOF
 server {
     listen 80;
-    ${2:-}
-    server_name ${1:-_};
+    ${extra:-}
+    server_name ${name:-_};
     client_max_body_size 16m;
 
     # 静态资源长缓存（带 hash 的文件由 no-cache 兜底 HTML）
@@ -844,6 +893,14 @@ server {
 EOF
 }
 
+# 生成一个或两个 http server 块（博客域名 + 可选的管理面板域名）
+write_nginx_http_block() {
+  write_nginx_server_block "$1" "${2:-}"
+  if [[ -n "${3:-}" && "$3" != "$1" ]]; then
+    write_nginx_server_block "$3" "${2:-}"
+  fi
+}
+
 rm -f /etc/nginx/sites-enabled/default
 mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
 
@@ -859,17 +916,17 @@ case "$TLS_MODE" in
       ok "检测到已有 Let's Encrypt 证书（/etc/letsencrypt/live/${DOMAIN}），保留现有 HTTPS 配置"
     else
       # 先放行 HTTP 给 certbot，签到证书后再强制 HTTPS
-      write_nginx_http_block "$DOMAIN" > "$NGINX_SITE"
+      write_nginx_http_block "$DOMAIN" "" "$ADMIN_DOMAIN" > "$NGINX_SITE"
       ln -sf "$NGINX_SITE" "$NGINX_LINK"
       nginx -t && systemctl reload nginx
       log "调用 certbot 签发 Let's Encrypt 证书（HTTP-01）……"
-      if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect; then
+      if certbot --nginx -d "$DOMAIN" -d "$ADMIN_DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect; then
         ok "HTTPS 证书签发成功"
       else
         warn "certbot 签发失败（常见原因：域名未解析到本机 / 80 端口未放行 / LE 频率限制）。已回退为 HTTP。"
         TLS_MODE="acme-failed"
         # 回退后 RSS 等链接与 Cookie 安全标记也要换成 http，避免指向不可用的 https
-        sed -i -E "s|^PUBLIC_BASE_URL=.*|PUBLIC_BASE_URL=http://${DOMAIN}|; s|^COOKIE_SECURE=.*|COOKIE_SECURE=false|" "$ENV_FILE"
+        sed -i -E "s|^PUBLIC_BASE_URL=.*|PUBLIC_BASE_URL=http://${DOMAIN}|; s|^BLOG_BASE_URL=.*|BLOG_BASE_URL=http://${DOMAIN}|; s|^ADMIN_BASE_URL=.*|ADMIN_BASE_URL=http://${ADMIN_DOMAIN}|; s|^COOKIE_SECURE=.*|COOKIE_SECURE=false|" "$ENV_FILE"
         systemctl restart "$SERVICE_NAME"
       fi
     fi
@@ -897,6 +954,26 @@ server {
         proxy_set_header X-Forwarded-Proto \$scheme;
     }
 }
+EOF
+# 管理面板独立域名（80 端口 HTTP，仅当两个域名不同时）
+if [[ "$ADMIN_DOMAIN" != "$DOMAIN" ]]; then
+cat >> "$NGINX_SITE" <<EOF
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${ADMIN_DOMAIN};
+    client_max_body_size 16m;
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+}
+EOF
+fi
+cat >> "$NGINX_SITE" <<EOF
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
@@ -925,6 +1002,7 @@ ok "Nginx 已生效"
 # 持久化部署选择（下次重跑沿用，IP/nip 不再失忆）
 {
   printf 'DOMAIN=%s\n' "$DOMAIN"
+  printf 'ADMIN_DOMAIN=%s\n' "$ADMIN_DOMAIN"
   printf 'CF_PROXIED=%s\n' "$CF_PROXIED"
   printf 'IP_MODE=%s\n' "$([[ -z "$DOMAIN" ]] && echo 1 || echo 0)"
   printf 'TLS_MODE=%s\n' "$TLS_MODE"
@@ -967,8 +1045,8 @@ if [[ -n "$PW_LINE" ]]; then
     echo "博客 · 部署凭据（$(date '+%F %T')）"
     echo "────────────────────────────"
     echo "站点名:     ${SITE_NAME}"
-    echo "博客前台:   ${PUBLIC_BASE_URL}/"
-    echo "管理员面板: ${PUBLIC_BASE_URL}/admin"
+    echo "博客前台:   ${BLOG_BASE_URL}/"
+    echo "管理员面板: ${ADMIN_BASE_URL}"
     echo "管理员密码: ${PW_LINE}"
     echo "数据库:     ${DATA_DIR}/blog.db"
     echo "配置:       ${ENV_FILE}"
@@ -980,8 +1058,8 @@ fi
 
 echo
 log "${C_GREEN}${C_BOLD}部署完成！${C_RESET}（模式：$(case "$DEPLOY_MODE" in fresh) echo "全新安装";; update) echo "更新（保留数据）";; *) echo "重装后全新安装";; esac)） · 输入 Wu 进入管理控制台"
-echo "  ${C_BOLD}博客前台${C_RESET}   ${PUBLIC_BASE_URL}/"
-echo "  ${C_BOLD}管理员面板${C_RESET} ${PUBLIC_BASE_URL}/admin"
+echo "  ${C_BOLD}博客前台${C_RESET}   ${BLOG_BASE_URL}/"
+echo "  ${C_BOLD}管理员面板${C_RESET} ${ADMIN_BASE_URL}"
 [[ -n "$GENERATED_PASSWORD" ]] && echo "  ${C_BOLD}管理员密码${C_RESET} ${C_YELLOW}${GENERATED_PASSWORD}${C_RESET}  (已保存到 ${CRED_FILE})"
 [[ $FIRST_RUN_NO_PASSWORD -eq 1 ]] && echo "  ${C_BOLD}首次进入 /admin${C_RESET} 可选择：${C_YELLOW}不设置密码直接进入${C_RESET}（持续不安全提示）或 ${C_YELLOW}自动生成密码${C_RESET}"
 [[ $FIRST_RUN_NO_PASSWORD -eq 1 ]] && echo "             （也可以直接手动输入密码登录 —— 设置密码后本提示与横幅即消失）"
