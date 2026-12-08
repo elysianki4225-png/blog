@@ -282,3 +282,103 @@
 }
 .copy-code-btn:hover { background: rgba(255, 255, 255, 0.22); }
 
+
+/* ============ v0.3：排序切换 / 分类 / 归档 ============ */
+.sort-switch {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+  background: var(--md-surface-container-high); border: 1px solid var(--glass-border);
+  border-radius: var(--shape-full);
+}
+.sort-switch button {
+  height: 28px; padding: 0 13px; border: 0; border-radius: var(--shape-full);
+  background: transparent; color: var(--md-on-surface-variant);
+  font-family: var(--font-body); font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-emphasized), color var(--motion-fast);
+}
+.sort-switch button:hover { color: var(--md-on-surface); }
+.sort-switch button.active {
+  background: var(--md-primary); color: var(--md-on-primary);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--md-primary) 40%, transparent);
+}
+
+.side-block { margin-top: 18px; }
+.side-list { display: flex; flex-direction: column; gap: 2px; padding: 0 4px; }
+.side-list-scroll { max-height: 208px; overflow-y: auto; scrollbar-width: thin; }
+.side-link {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 10px; border: 0; border-radius: var(--shape-m);
+  background: transparent; color: var(--md-on-surface-variant);
+  font-family: var(--font-body); font-size: 12.5px; text-decoration: none; text-align: left; cursor: pointer;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+.side-link:hover { background: var(--md-surface-container); color: var(--md-on-surface); }
+.side-link.active { background: color-mix(in srgb, var(--md-primary) 12%, transparent); color: var(--md-primary); font-weight: 600; }
+.side-link .count { font-size: 10.5px; opacity: .75; font-family: var(--font-mono); }
+
+.chip-category {
+  background: color-mix(in srgb, var(--md-tertiary, var(--md-primary)) 12%, transparent);
+  color: var(--md-tertiary, var(--md-primary));
+  border: 1px solid color-mix(in srgb, var(--md-tertiary, var(--md-primary)) 28%, transparent);
+}
+
+/* ============ v0.3：点赞按钮 ============ */
+.like-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 12px; border: 1px solid var(--glass-border);
+  border-radius: var(--shape-full); background: transparent;
+  color: var(--md-on-surface-variant); cursor: pointer;
+  font-family: var(--font-body); font-size: 12px; font-weight: 600;
+  transition: color var(--motion-fast), border-color var(--motion-fast), background var(--motion-fast), transform var(--motion-fast);
+  position: relative;
+}
+.like-btn svg { width: 15px; height: 15px; }
+.like-btn:hover { color: #d81b60; border-color: color-mix(in srgb, #d81b60 40%, var(--glass-border)); transform: translateY(-1px); }
+.like-btn.liked {
+  color: #fff; background: #d81b60; border-color: #d81b60;
+  box-shadow: 0 2px 10px color-mix(in srgb, #d81b60 45%, transparent);
+}
+.like-btn-lg { height: 34px; padding: 0 16px; font-size: 13px; }
+.like-btn-lg svg { width: 17px; height: 17px; }
+.like-btn:disabled { opacity: .6; pointer-events: none; }
+.like-pop { animation: like-pop .45s var(--ease-emphasized); }
+@keyframes like-pop {
+  0% { transform: scale(.72); }
+  55% { transform: scale(1.28); }
+  100% { transform: scale(1); }
+}
+.like-tip {
+  position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+  white-space: nowrap; font-size: 11px; font-weight: 500; padding: 5px 10px;
+  border-radius: var(--shape-s); background: var(--md-inverse-surface, #222);
+  color: var(--md-inverse-on-surface, #fff); z-index: 30;
+}
+
+/* ============ v0.3：文章特效（作用域隔离） ============ */
+.post-scope { position: relative; }
+.effect-host { position: relative; overflow: hidden; }
+.effect-overlay {
+  position: absolute; inset: 0; z-index: 5; pointer-events: none;
+  overflow: hidden; border-radius: inherit;
+}
+.effect-canvas { width: 100%; height: 100%; display: block; }
+.effect-js-frame {
+  position: absolute; inset: 0; z-index: 6; width: 100%; height: 100%;
+  border: 0; pointer-events: none; background: transparent;
+}
+.neon-frame { animation: neon-breathe 2.6s ease-in-out infinite; box-shadow: 0 0 0 1px color-mix(in srgb, var(--md-primary) 55%, transparent), 0 0 26px color-mix(in srgb, var(--md-primary) 45%, transparent), inset 0 0 26px color-mix(in srgb, var(--md-primary) 18%, transparent); border-radius: var(--shape-l); }
+@keyframes neon-breathe {
+  0%, 100% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--md-primary) 55%, transparent), 0 0 18px color-mix(in srgb, var(--md-primary) 38%, transparent), inset 0 0 18px color-mix(in srgb, var(--md-primary) 14%, transparent); }
+  50% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-primary) 75%, transparent), 0 0 34px color-mix(in srgb, var(--md-primary) 60%, transparent), inset 0 0 28px color-mix(in srgb, var(--md-primary) 24%, transparent); }
+}
+.effect-ribbon {
+  position: absolute; top: 14px; right: -38px; z-index: 7; transform: rotate(45deg);
+  background: linear-gradient(135deg, var(--md-primary), color-mix(in srgb, var(--md-primary) 60%, #9b59b6));
+  color: var(--md-on-primary); font-size: 11px; font-weight: 700; letter-spacing: .12em;
+  padding: 5px 44px; box-shadow: 0 2px 8px rgba(0,0,0,.25); white-space: nowrap;
+}
+
+/* 卡片里的点赞按钮视觉降级，不喧宾夺主 */
+.post-card .like-btn { height: 24px; padding: 0 9px; font-size: 11px; border-color: transparent; background: transparent; }
+.post-card .like-btn svg { width: 13px; height: 13px; }
+.post-card .like-btn:hover { transform: none; }
+.post-card .like-btn.liked { background: #d81b60; }
